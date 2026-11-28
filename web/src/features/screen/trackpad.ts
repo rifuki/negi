@@ -1,6 +1,8 @@
 // The screen as a trackpad: one finger moves the pointer, a tap clicks, a two-finger tap is
 // the secondary click, two fingers scroll or pinch to zoom, tap then press drags. Three or
 // more fingers swipe as the host does: sideways between spaces, up and down for windows.
+// With a mouse, a click takes the pointer in (pointer lock): the mouse is then the host's,
+// buttons and wheel included, until Esc lets it go.
 
 /** What the trackpad needs of the VNC client. The pointer call is the client's own, not a public one. */
 export interface Host {
@@ -16,6 +18,10 @@ const LEFT = 1;
 const RIGHT = 4;
 const WHEEL_UP = 8;
 const WHEEL_DOWN = 16;
+const WHEEL_LEFT = 32;
+const WHEEL_RIGHT = 64;
+/** Wheel travel, in CSS pixels, that makes one step on the host. */
+const WHEEL_STEP = 40;
 /** How much further the pointer goes than the finger. */
 const SPEED = 1.5;
 
@@ -27,7 +33,7 @@ export interface Trackpad {
  * the host or only move the view. */
 type Swipe = "left" | "right" | "up" | "down";
 
-export function attach(pad: HTMLElement, stage: HTMLElement, pointer: HTMLElement, host: () => Host | null, active: () => boolean, gestures: () => boolean, swipe: (way: Swipe) => void): Trackpad {
+export function attach(pad: HTMLElement, stage: HTMLElement, pointer: HTMLElement, host: () => Host | null, active: () => boolean, gestures: () => boolean, swipe: (way: Swipe) => void, locked: (on: boolean) => void = () => {}): Trackpad {
   // The pointer, in the host's own pixels.
   const at = { x: 0, y: 0, placed: false };
   let zoom = 1;
@@ -171,6 +177,81 @@ export function attach(pad: HTMLElement, stage: HTMLElement, pointer: HTMLElemen
     touch.n = 0;
   };
 
+  // The mouse, once a click has taken it in. Buttons as the browser reports them (left 1,
+  // right 2, middle 4) become VNC's (left 1, middle 2, right 4).
+  const mouseMask = (buttons: number) => (buttons & 1) | ((buttons & 4) >> 1) | ((buttons & 2) << 1);
+  const wheel = { x: 0, y: 0 };
+  // Where the browser refuses pointer lock, the mouse is still taken in, and the host's
+  // pointer follows it over the screen instead.
+  let following = false;
+  const holding = () => following || document.pointerLockElement === pad;
+  const follow = (on: boolean) => {
+    if (following === on) return;
+    following = on;
+    if (on) zoom = 1;
+    lockChanged();
+  };
+  const press = (e: MouseEvent) => {
+    // A touch never gets here: its start is cancelled above, and with it the mouse events.
+    e.preventDefault();
+    if (holding()) return send(mouseMask(e.buttons));
+    const asked = pad.requestPointerLock?.() as Promise<void> | undefined;
+    if (!asked) follow(true);
+    else asked.catch(() => follow(true));
+  };
+  const mouseMove = (e: MouseEvent) => {
+    if (!holding()) return;
+    const f = frame();
+    if (!f) return;
+    if (following) {
+      const box = stage.getBoundingClientRect();
+      at.x = (e.clientX - box.left - f.left) / f.scale;
+      at.y = (e.clientY - box.top - f.top) / f.scale;
+    } else {
+      at.x += e.movementX / (f.scale * zoom);
+      at.y += e.movementY / (f.scale * zoom);
+    }
+    at.x = Math.min(f.h._fbWidth - 1, Math.max(0, at.x));
+    at.y = Math.min(f.h._fbHeight - 1, Math.max(0, at.y));
+    send(mouseMask(e.buttons));
+    draw();
+  };
+  // Pointer lock ends on Esc by itself; following ends here, before the page sees the key.
+  const escape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !following) return;
+    e.preventDefault();
+    follow(false);
+  };
+  const release = (e: MouseEvent) => {
+    if (!holding()) return;
+    e.preventDefault();
+    send(mouseMask(e.buttons));
+  };
+  const roll = (e: WheelEvent) => {
+    if (!holding()) return;
+    e.preventDefault();
+    // Lines and pages, as some mice report, in pixels.
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? pad.clientHeight : 1;
+    wheel.x += e.deltaX * unit;
+    wheel.y += e.deltaY * unit;
+    while (Math.abs(wheel.y) >= WHEEL_STEP) {
+      click(wheel.y < 0 ? WHEEL_UP : WHEEL_DOWN);
+      wheel.y -= Math.sign(wheel.y) * WHEEL_STEP;
+    }
+    while (Math.abs(wheel.x) >= WHEEL_STEP) {
+      click(wheel.x < 0 ? WHEEL_LEFT : WHEEL_RIGHT);
+      wheel.x -= Math.sign(wheel.x) * WHEEL_STEP;
+    }
+  };
+  const lockChanged = () => {
+    const on = holding();
+    // Let go of any button still down on the host when the pointer is given back.
+    if (!on) send(0);
+    locked(on);
+    draw();
+  };
+  const noMenu = (e: Event) => e.preventDefault();
+
   const observer = new ResizeObserver(draw);
   observer.observe(stage);
   const options = { passive: false } as const;
@@ -178,6 +259,13 @@ export function attach(pad: HTMLElement, stage: HTMLElement, pointer: HTMLElemen
   pad.addEventListener("touchmove", move, options);
   pad.addEventListener("touchend", end, options);
   pad.addEventListener("touchcancel", end, options);
+  pad.addEventListener("mousedown", press);
+  pad.addEventListener("mousemove", mouseMove);
+  pad.addEventListener("mouseup", release);
+  pad.addEventListener("wheel", roll, options);
+  pad.addEventListener("contextmenu", noMenu);
+  document.addEventListener("pointerlockchange", lockChanged);
+  document.addEventListener("keydown", escape, true);
   draw();
   return {
     detach() {
@@ -186,6 +274,14 @@ export function attach(pad: HTMLElement, stage: HTMLElement, pointer: HTMLElemen
       pad.removeEventListener("touchmove", move);
       pad.removeEventListener("touchend", end);
       pad.removeEventListener("touchcancel", end);
+      pad.removeEventListener("mousedown", press);
+      pad.removeEventListener("mousemove", mouseMove);
+      pad.removeEventListener("mouseup", release);
+      pad.removeEventListener("wheel", roll);
+      pad.removeEventListener("contextmenu", noMenu);
+      document.removeEventListener("pointerlockchange", lockChanged);
+      document.removeEventListener("keydown", escape, true);
+      if (holding()) document.exitPointerLock();
       stage.style.transform = "";
       pointer.hidden = true;
     },

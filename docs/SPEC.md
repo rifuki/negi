@@ -211,7 +211,11 @@ first message answers each picture with `{"a": micros}` as it arrives; when the 
 unanswered picture is 250 ms older than the quickest trip seen, negi stops encoding until
 all are answered, then encodes the screen as it is then, a change from the last picture sent,
 so a slow link skips ahead to the present rather than falling seconds behind in buffers the
-server cannot see, and without the cost of a keyframe. The page sends text: `{"p": [x, y, mask]}`
+server cannot see, and without the cost of a keyframe. Every five seconds such a page also
+sends `{"stats": {"n", "decode": [mid, most], "paint": [mid, most]}}`, milliseconds from a
+picture's arrival to its decoding and from decoding to the screen; negi logs it beside the
+trips it measured, so a slow screen shows where its time goes. The encoder keeps one
+reference picture, so the stream lets a decoder hold none back. The page sends text: `{"p": [x, y, mask]}`
 moves the pointer in the video's pixels with VNC's button mask (wheel steps as buttons 8
 to 64), `{"k": [keysym, down]}` presses or releases an X11 keysym. negi posts them with
 CGEvent; `input` says whether macOS lets it (Accessibility). When it may not record the

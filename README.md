@@ -56,6 +56,9 @@ negi pair       # open that address on the phone and type the code it shows
 On the phone, Share, Add to Home Screen (or Install app on Android) opens negi full screen
 like an app, and it still opens when the Mac is out of reach.
 
+On a phone the screen works as a trackpad. With a mouse, a click on it hands the mouse to
+the Mac, buttons and wheel included, and Esc takes it back.
+
 The screen comes as live video from negi itself. macOS asks once for Screen Recording
 (to see it) and Accessibility (to drive it), for negi or the terminal it runs in. Without
 them negi falls back to Screen Sharing (System Settings, General, Sharing), which asks for

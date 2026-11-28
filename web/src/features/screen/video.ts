@@ -41,6 +41,12 @@ export class VideoViewer {
   private readonly target: HTMLElement;
   private readonly socket: WebSocket;
   private readonly onEnd: () => void;
+  // When each picture arrived and was decoded, to report where a slow screen spends its time.
+  private readonly arrived = new Map<number, number>();
+  private decodedAt = 0;
+  private decodeMs: number[] = [];
+  private paintMs: number[] = [];
+  private readonly reporting: number;
 
   constructor(target: HTMLElement, socket: WebSocket, size: { width: number; height: number }, onEnd: () => void) {
     this.target = target;
@@ -60,6 +66,18 @@ export class VideoViewer {
     this.place();
     socket.onmessage = (e) => e.data instanceof ArrayBuffer && this.take(e.data);
     socket.onclose = () => this.end();
+    this.reporting = window.setInterval(() => this.report(), 5000);
+  }
+
+  private report() {
+    if (!this.decodeMs.length) return;
+    const sum = (a: number[]) => {
+      const s = [...a].sort((x, y) => x - y);
+      return [Math.round(s[s.length >> 1] ?? 0), Math.round(s[s.length - 1] ?? 0)];
+    };
+    this.say({ stats: { n: this.decodeMs.length, decode: sum(this.decodeMs), paint: sum(this.paintMs) } });
+    this.decodeMs = [];
+    this.paintMs = [];
   }
 
   private place() {
@@ -77,6 +95,8 @@ export class VideoViewer {
     // Every picture is acknowledged as it arrives, so the server can tell a link that keeps up
     // from one whose buffers fill, and skip ahead instead of sending the past.
     this.say({ a: timestamp });
+    this.arrived.set(timestamp, performance.now());
+    if (this.arrived.size > 120) this.arrived.delete(this.arrived.keys().next().value!);
     if (key) {
       const codec = codecOf(data);
       if (codec && (codec !== this.codec || !this.decoder || this.decoder.state === "closed")) this.configure(codec);
@@ -115,6 +135,13 @@ export class VideoViewer {
 
   // Only the newest picture is drawn, once per display frame; one that is overtaken is dropped.
   private show(frame: VideoFrame) {
+    const now = performance.now();
+    const at = this.arrived.get(frame.timestamp);
+    if (at !== undefined) {
+      this.decodeMs.push(now - at);
+      this.arrived.delete(frame.timestamp);
+    }
+    this.decodedAt = now;
     this.latest?.close();
     this.latest = frame;
     if (this.painting) return;
@@ -125,6 +152,7 @@ export class VideoViewer {
       if (!frame) return;
       this.context?.drawImage(frame, 0, 0, this._canvas.width, this._canvas.height);
       frame.close();
+      this.paintMs.push(performance.now() - this.decodedAt);
     });
   }
 
@@ -158,6 +186,7 @@ export class VideoViewer {
   private end() {
     if (this.ended) return;
     this.ended = true;
+    clearInterval(this.reporting);
     this.fit.disconnect();
     cancelAnimationFrame(this.painting);
     this.latest?.close();

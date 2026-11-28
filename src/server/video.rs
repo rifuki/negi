@@ -43,11 +43,13 @@ const SLACK: Duration = Duration::from_millis(250);
 struct Flight {
     sent: VecDeque<(u64, Instant)>,
     quickest: Option<Duration>,
+    /// Trips since the page last reported, for the log line its report makes.
+    trips: Vec<Duration>,
 }
 
 impl Flight {
     fn new() -> Self {
-        Self { sent: VecDeque::new(), quickest: None }
+        Self { sent: VecDeque::new(), quickest: None, trips: Vec::new() }
     }
 
     fn sent(&mut self, micros: u64, at: Instant) {
@@ -62,6 +64,7 @@ impl Flight {
             }
             let trip = now - at;
             self.quickest = Some(self.quickest.map_or(trip, |q| q.min(trip)));
+            self.trips.push(trip);
             self.sent.pop_front();
         }
     }
@@ -69,6 +72,14 @@ impl Flight {
     fn clogged(&self, now: Instant) -> bool {
         let base = self.quickest.unwrap_or_default();
         self.sent.front().is_some_and(|&(_, at)| now - at > base + SLACK)
+    }
+
+    /// The middle and longest trip since the last call, in milliseconds.
+    fn take_trips(&mut self) -> (u128, u128) {
+        let mut t = std::mem::take(&mut self.trips);
+        t.sort();
+        let ms = |d: Option<&Duration>| d.map_or(0, Duration::as_millis);
+        (ms(t.get(t.len() / 2)), ms(t.last()))
     }
 
     fn empty(&self) -> bool {
@@ -198,6 +209,13 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
                         if flight.empty() {
                             capture.resume();
                         }
+                    } else if let Some(stats) = said.get("stats") {
+                        // Where a slow screen spends its time, the page's half from its report.
+                        let (mid, most) = flight.take_trips();
+                        eprintln!(
+                            "video {}: trip {mid}/{most} ms, page {stats}",
+                            device.label
+                        );
                     } else if said.get("key").is_some() {
                         capture.keyframe();
                     }

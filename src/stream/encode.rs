@@ -55,6 +55,7 @@ unsafe extern "C" {
     static kVTCompressionPropertyKey_AverageBitRate: CFStringRef;
     static kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: CFStringRef;
     static kVTCompressionPropertyKey_ExpectedFrameRate: CFStringRef;
+    static kVTCompressionPropertyKey_ReferenceBufferCount: CFStringRef;
     static kVTEncodeFrameOptionKey_ForceKeyFrame: CFStringRef;
     static kVTVideoEncoderSpecification_EnableLowLatencyRateControl: CFStringRef;
 }
@@ -149,6 +150,9 @@ impl Encoder {
             // Keyframes are big; they are made when a viewer joins or asks, not on a timer.
             set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, &CFNumber::from(3600).as_CFType());
             set(kVTCompressionPropertyKey_ExpectedFrameRate, &CFNumber::from(30).as_CFType());
+            // One reference picture: the stream then tells a decoder to keep one picture, not
+            // four, so none may wait for later ones before it is shown.
+            set(kVTCompressionPropertyKey_ReferenceBufferCount, &CFNumber::from(1).as_CFType());
             VTCompressionSessionPrepareToEncodeFrames(session);
         }
         Ok(Self { session: Mutex::new((session, 0)), sink })

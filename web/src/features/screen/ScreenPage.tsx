@@ -3,7 +3,7 @@
 
 import { ArrowClockwiseIcon, PlugsConnectedIcon, PlugsIcon, CaretLeftIcon, EyeIcon, EyeSlashIcon, HandPointingIcon, HandsClappingIcon, LockSimpleIcon, UserIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/Confirm";
 import { Input } from "@/components/ui/input";
@@ -285,6 +285,25 @@ export function ScreenPage() {
   const pad = useRef<HTMLDivElement>(null);
   const pointer = useRef<HTMLDivElement>(null);
   const touching = useRef(touch);
+  // The mouse taken in by a click, until Esc gives it back.
+  const [captured, setCaptured] = useState(false);
+  // When it was given back: the Esc that did it may reach the page just after.
+  const releasedAt = useRef(0);
+  // The reminder of the way out shows for a moment after the mouse is taken in.
+  const [reminding, setReminding] = useState(false);
+  const capturing = useRef(false);
+  const lockedChanged = useCallback((on: boolean) => {
+    capturing.current = on;
+    setCaptured(on);
+    setReminding(on);
+    if (!on) releasedAt.current = performance.now();
+  }, []);
+  useEffect(() => {
+    if (!reminding) return;
+    const t = setTimeout(() => setReminding(false), 3000);
+    return () => clearTimeout(t);
+  }, [reminding]);
+  const mouse = typeof matchMedia !== "undefined" && matchMedia("(pointer: fine)").matches;
   useEffect(() => {
     touching.current = touch;
   }, [touch]);
@@ -298,9 +317,9 @@ export function ScreenPage() {
       rfb.sendKey(0xffe3, null, true);
       rfb.sendKey(SYM[way], null);
       rfb.sendKey(0xffe3, null, false);
-    });
+    }, lockedChanged);
     return () => trackpad.detach();
-  }, [showing]);
+  }, [showing, lockedChanged]);
 
   // Modifiers latch: held down on the host from the press until the next key has gone.
   const [held, setHeld] = useState<ModId[]>([]);
@@ -348,6 +367,8 @@ export function ScreenPage() {
       const sym = symFor(e);
       const rfb = viewer.current;
       if (sym === null || !rfb) return;
+      // Esc gives the mouse back; it is not the host's while the mouse is taken in.
+      if (e.key === "Escape" && (capturing.current || performance.now() - releasedAt.current < 500)) return;
       e.preventDefault();
       if (FLAGS.some(([, mod]) => mod === sym)) {
         if (down) held.add(sym);
@@ -481,7 +502,16 @@ export function ScreenPage() {
           </div>
         </div>
         {/* What the fingers touch: the screen itself takes no touches, they are read here as a trackpad's. */}
-        <div ref={pad} aria-label="Trackpad" className="absolute inset-0 touch-none" />
+        <div ref={pad} aria-label="Trackpad" className={cn("absolute inset-0 touch-none", mouse && showing && !captured && "cursor-pointer")} />
+        {mouse && showing && (!captured || reminding) && (
+          <p role="status" className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-popover/90 px-2.5 py-1 text-xs text-popover-foreground shadow-sm">
+            {captured ? (
+              <>Your mouse is the Mac's. <kbd className="font-mono">Esc</kbd> to let go</>
+            ) : (
+              "Click the screen to use your mouse on the Mac"
+            )}
+          </p>
+        )}
         {phase.is === "connecting" && (
           <p role="status" className="absolute inset-0 grid place-content-center justify-items-center gap-1 text-sm font-medium text-[#8a93b8]">
             <Pose art="loading" className="size-[120px]" />
