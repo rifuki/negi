@@ -74,6 +74,9 @@ export class VideoViewer {
     const key = (bytes[0] & 1) === 1;
     const timestamp = Number(new DataView(buffer).getBigUint64(1));
     const data = bytes.subarray(9);
+    // Every picture is acknowledged as it arrives, so the server can tell a link that keeps up
+    // from one whose buffers fill, and skip ahead instead of sending the past.
+    this.say({ a: timestamp });
     if (key) {
       const codec = codecOf(data);
       if (codec && (codec !== this.codec || !this.decoder || this.decoder.state === "closed")) this.configure(codec);

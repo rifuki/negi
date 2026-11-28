@@ -142,7 +142,7 @@ export function ScreenPage() {
       if (!live) return;
       const opened = (socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/screen`));
       opened.binaryType = "arraybuffer";
-      opened.onopen = () => opened.send(JSON.stringify(videoMode ? { token, mode: "video", width: VIDEO_WIDTH } : { token, sealed: kept.get() }));
+      opened.onopen = () => opened.send(JSON.stringify(videoMode ? { token, mode: "video", width: VIDEO_WIDTH, acks: true } : { token, sealed: kept.get() }));
       // An error after the server has answered is the close that follows its answer.
       opened.onerror = () => live && !answered && setPhase({ is: "ended", why: "negi could not reach the screen." });
       connect(opened, RFB);

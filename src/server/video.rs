@@ -1,7 +1,7 @@
 //! The screen as live H.264 over the socket, and input back the other way. The wire format
 //! is in docs/SPEC.md, under `/api/screen`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Once};
 use std::time::{Duration, Instant};
@@ -32,6 +32,49 @@ const AT_ONCE: usize = 2;
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
 /// How long macOS may take to start a capture before the phone is told to use screen sharing.
 const START_WITHIN: Duration = Duration::from_secs(5);
+
+/// How much longer than its quickest trip a picture may go unacknowledged before the link
+/// counts as clogged and encoding pauses until every picture sent has arrived.
+const SLACK: Duration = Duration::from_millis(250);
+
+/// Pictures sent and not yet acknowledged by the page. The socket, the kernel and the tailnet
+/// proxy between them buffer far more than [`QUEUE`], so a send finishes long before the phone
+/// has the picture; without acks a slow link builds seconds of delay the server never sees.
+struct Flight {
+    sent: VecDeque<(u64, Instant)>,
+    quickest: Option<Duration>,
+}
+
+impl Flight {
+    fn new() -> Self {
+        Self { sent: VecDeque::new(), quickest: None }
+    }
+
+    fn sent(&mut self, micros: u64, at: Instant) {
+        self.sent.push_back((micros, at));
+    }
+
+    /// The page has every picture up to `micros`.
+    fn acked(&mut self, micros: u64, now: Instant) {
+        while let Some(&(m, at)) = self.sent.front() {
+            if m > micros {
+                break;
+            }
+            let trip = now - at;
+            self.quickest = Some(self.quickest.map_or(trip, |q| q.min(trip)));
+            self.sent.pop_front();
+        }
+    }
+
+    fn clogged(&self, now: Instant) -> bool {
+        let base = self.quickest.unwrap_or_default();
+        self.sent.front().is_some_and(|&(_, at)| now - at > base + SLACK)
+    }
+
+    fn empty(&self) -> bool {
+        self.sent.is_empty()
+    }
+}
 
 /// One of the captures allowed at once, given back when dropped.
 struct Slot;
@@ -116,12 +159,22 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
     // The first picture is a keyframe already; it waits in the queue for this ok.
     app.store.audit(&device.id, "screen opened (video)");
     let mut input = Input::new(g);
+    // A page that acknowledges pictures says so; an older one is sent everything, as before.
+    let paced = hello.get("acks").and_then(Value::as_bool).unwrap_or(false);
+    let mut flight = Flight::new();
     let mut check = tokio::time::interval(Duration::from_secs(15));
     check.reset();
     loop {
         tokio::select! {
             picture = rx.recv() => {
                 let Some(picture) = picture else { break };
+                if paced {
+                    let now = Instant::now();
+                    flight.sent(picture.micros, now);
+                    if flight.clogged(now) {
+                        capture.pause();
+                    }
+                }
                 let mut message = Vec::with_capacity(9 + picture.data.len());
                 message.push(u8::from(picture.key));
                 message.extend_from_slice(&picture.micros.to_be_bytes());
@@ -140,6 +193,11 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
                         input.pointer(x.as_f64().unwrap_or(0.0), y.as_f64().unwrap_or(0.0), mask.as_u64().unwrap_or(0) as u8);
                     } else if let Some([sym, down]) = said.get("k").and_then(Value::as_array).map(Vec::as_slice) {
                         input.key(sym.as_u64().unwrap_or(0) as u32, down.as_bool().unwrap_or(false));
+                    } else if let Some(micros) = said.get("a").and_then(Value::as_u64) {
+                        flight.acked(micros, Instant::now());
+                        if flight.empty() {
+                            capture.resume();
+                        }
                     } else if said.get("key").is_some() {
                         capture.keyframe();
                     }
@@ -258,5 +316,41 @@ mod tests {
         assert!(tries.take("other"), "another device has its own tries");
         tries.clear("phone");
         assert!(tries.take("phone"), "the right password starts it afresh");
+    }
+}
+
+#[cfg(test)]
+mod flight_tests {
+    use super::*;
+
+    const MS: Duration = Duration::from_millis(1);
+
+    #[test]
+    fn a_link_that_keeps_up_is_never_clogged() {
+        let t0 = Instant::now();
+        let mut f = Flight::new();
+        for i in 0..100u64 {
+            let at = t0 + MS * (i as u32 * 33);
+            f.sent(i, at);
+            // Each picture reaches the phone 120 ms after it left.
+            f.acked(i, at + MS * 120);
+            assert!(!f.clogged(at + MS * 130), "picture {i}");
+        }
+    }
+
+    #[test]
+    fn pictures_piling_up_behind_a_slow_link_clog_it() {
+        let t0 = Instant::now();
+        let mut f = Flight::new();
+        f.sent(0, t0);
+        f.acked(0, t0 + MS * 100);
+        // Then the link slows: pictures leave every 33 ms and nothing comes back.
+        for i in 1..12u64 {
+            f.sent(i, t0 + MS * (100 + i as u32 * 33));
+        }
+        assert!(!f.clogged(t0 + MS * 400), "within its usual trip and the slack");
+        assert!(f.clogged(t0 + MS * 500));
+        f.acked(11, t0 + MS * 600);
+        assert!(f.empty() && !f.clogged(t0 + MS * 600));
     }
 }

@@ -59,6 +59,9 @@ struct Shared {
     encoder: Encoder,
     started: Instant,
     want_key: AtomicBool,
+    // While set, pictures are kept but not encoded: every one encoded must reach the page, or
+    // the ones after it cannot be decoded, so a clogged link is met here and not by dropping.
+    paused: AtomicBool,
     last: Mutex<Option<Picture>>,
 }
 
@@ -107,6 +110,7 @@ impl Capture {
             encoder,
             started: Instant::now(),
             want_key: AtomicBool::new(true),
+            paused: AtomicBool::new(false),
             last: Mutex::new(None),
         });
 
@@ -140,9 +144,11 @@ impl Capture {
                     if image.is_null() {
                         return;
                     }
-                    let key = on_frame.want_key.swap(false, Ordering::AcqRel);
-                    // The picture is ScreenCaptureKit's, alive for this call, at the configured size.
-                    unsafe { on_frame.encoder.encode(image, on_frame.micros(), key) };
+                    if !on_frame.paused.load(Ordering::Acquire) {
+                        let key = on_frame.want_key.swap(false, Ordering::AcqRel);
+                        // The picture is ScreenCaptureKit's, alive for this call, at the configured size.
+                        unsafe { on_frame.encoder.encode(image, on_frame.micros(), key) };
+                    }
                     let kept = Picture(unsafe { CFRetain(image.cast_const()) }.cast_mut());
                     *on_frame.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(kept);
                 },
@@ -161,6 +167,27 @@ impl Capture {
             // Retained by `last` while it is encoded.
             Some(picture) => unsafe { self.shared.encoder.encode(picture.0, self.shared.micros(), true) },
             None => self.shared.want_key.store(true, Ordering::Release),
+        }
+    }
+}
+
+impl Capture {
+    /// Stops encoding until [`Capture::resume`]; the screen is still watched.
+    pub fn pause(&self) {
+        self.shared.paused.store(true, Ordering::Release);
+    }
+
+    /// Encodes again, starting with the screen as it is now, as a change from the last picture
+    /// sent rather than a keyframe.
+    pub fn resume(&self) {
+        if !self.shared.paused.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let last = self.shared.last.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(picture) = last.as_ref() {
+            let key = self.shared.want_key.swap(false, Ordering::AcqRel);
+            // Retained by `last` while it is encoded.
+            unsafe { self.shared.encoder.encode(picture.0, self.shared.micros(), key) };
         }
     }
 }

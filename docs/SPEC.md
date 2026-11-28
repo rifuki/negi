@@ -206,7 +206,12 @@ is one picture: a flags byte (1 for a keyframe), its time in microseconds as eig
 big-endian, then the picture in Annex B, SPS and PPS in front of a keyframe. A picture is
 sent only when the screen changed; a keyframe only first, after a picture was dropped, or
 when the page sends `{"key": true}`. With four pictures waiting for the socket the next is
-dropped, and the ones after it until a keyframe. The page sends text: `{"p": [x, y, mask]}`
+dropped, and the ones after it until a keyframe. A page that puts `"acks": true` in its
+first message answers each picture with `{"a": micros}` as it arrives; when the oldest
+unanswered picture is 250 ms older than the quickest trip seen, negi stops encoding until
+all are answered, then encodes the screen as it is then, a change from the last picture sent,
+so a slow link skips ahead to the present rather than falling seconds behind in buffers the
+server cannot see, and without the cost of a keyframe. The page sends text: `{"p": [x, y, mask]}`
 moves the pointer in the video's pixels with VNC's button mask (wheel steps as buttons 8
 to 64), `{"k": [keysym, down]}` presses or releases an X11 keysym. negi posts them with
 CGEvent; `input` says whether macOS lets it (Accessibility). When it may not record the
