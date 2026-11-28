@@ -85,9 +85,6 @@ async function keep(login: Record<string, string>) {
   if (response.ok && body.sealed) kept.set(body.sealed);
 }
 
-/** Video unless the Mac may not be recorded; then screen sharing, until the page reloads. */
-let tryVideo = true;
-
 /** What the page says after the Disconnect button. */
 const STOPPED = "You disconnected. Nothing is shared until you connect again.";
 
@@ -136,7 +133,7 @@ export function ScreenPage() {
     let live = true;
     let socket: WebSocket | null = null;
     let answered = false;
-    const videoMode = tryVideo && !skipVideo.current && canDecode();
+    const videoMode = !skipVideo.current && canDecode();
     skipVideo.current = false;
     const open = (RFB?: typeof import("@novnc/novnc").default) => {
       if (!live) return;
@@ -166,17 +163,17 @@ export function ScreenPage() {
       if (answer.login && !remembered) remembered = answer.login;
       if (outdated(answer.build)) return;
       if (answer.video === false) {
-        // Screen sharing instead: for good when the Mac may not be recorded, for this
-        // connection only when the capture failed for another reason.
+        // Screen sharing for this connection only: the next one tries video again. Kept for
+        // the page's life, a refusal outlived the permission being given, and an installed
+        // app on a phone, which seldom reloads, stayed on slower screen sharing for good.
         socket.close();
+        skipVideo.current = true;
         const where = `System Settings, Privacy & Security${mac ? " on your Mac" : ""}`;
-        if (answer.error?.includes("record")) {
-          tryVideo = false;
-          setNote(`Live video needs Screen Recording for negi in ${where}. Showing screen sharing instead.`);
-        } else {
-          skipVideo.current = true;
-          setNote("Live video did not start this time, so this is screen sharing. Reconnect to try video again.");
-        }
+        setNote(
+          answer.error?.includes("record")
+            ? `Live video needs Screen Recording for negi in ${where}. Showing screen sharing instead; reconnect once it is allowed.`
+            : "Live video did not start this time, so this is screen sharing. Reconnect to try video again.",
+        );
         return live && setAttempt((n) => n + 1);
       }
       if (answer.password !== undefined) {

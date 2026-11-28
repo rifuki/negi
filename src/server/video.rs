@@ -107,7 +107,7 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
     // `NEGI_NO_VIDEO` makes the server refuse, as a Mac without the permission does; the
     // tests use it to check that the page falls back to screen sharing.
     if std::env::var_os("NEGI_NO_VIDEO").is_some() {
-        refuse(&mut ws, json!({ "error": "live video is turned off", "video": false })).await;
+        refuse(&mut ws, json!({ "error": "negi may not record the screen (NEGI_NO_VIDEO)", "video": false })).await;
         return;
     }
     // Over video a paired phone sees and drives the Mac, so it first proves the Mac's own
