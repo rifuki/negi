@@ -87,6 +87,20 @@ impl Flight {
     }
 }
 
+/// The screen each device has open, told to end when the same device opens another.
+static SHOWING: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Notify>>>> = LazyLock::new(Default::default);
+
+/// This connection's entry in [`SHOWING`], taken out when it ends unless a newer one replaced it.
+struct Showing(String, Arc<tokio::sync::Notify>);
+impl Drop for Showing {
+    fn drop(&mut self) {
+        let mut showing = SHOWING.lock().unwrap_or_else(|e| e.into_inner());
+        if showing.get(&self.0).is_some_and(|n| Arc::ptr_eq(n, &self.1)) {
+            showing.remove(&self.0);
+        }
+    }
+}
+
 /// One of the captures allowed at once, given back when dropped.
 struct Slot;
 impl Slot {
@@ -137,22 +151,42 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
             }
         }
     };
-    let Some(slot) = Slot::take() else {
+    // A device has one screen at a time: a page that reconnects, or opens again, ends the one it
+    // had, whose socket may not have closed yet. Counted against the limit, it sent the phone
+    // to screen sharing.
+    let ours = Arc::new(tokio::sync::Notify::new());
+    if let Some(before) = SHOWING.lock().unwrap_or_else(|e| e.into_inner()).insert(device.id.clone(), ours.clone()) {
+        before.notify_one();
+    }
+    let _showing = Showing(device.id.clone(), ours.clone());
+    let mut slot = Slot::take();
+    for _ in 0..40 {
+        if slot.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        slot = Slot::take();
+    }
+    let Some(slot) = slot else {
+        eprintln!("video {}: refused, the screen is already shown on two devices", device.label);
         refuse(&mut ws, json!({ "error": "the screen is already shown on two devices", "video": false })).await;
         return;
     };
     let starting = tokio::task::spawn_blocking(move || Capture::start(width, BITRATE, sink));
     let capture = match tokio::time::timeout(START_WITHIN, starting).await {
         Err(_) => {
+            eprintln!("video {}: refused, the capture did not start in time", device.label);
             refuse(&mut ws, json!({ "error": "the capture did not start in time", "video": false })).await;
             return;
         }
         Ok(Ok(Ok(capture))) => capture,
         Ok(Ok(Err(why))) => {
+            eprintln!("video {}: refused, {}", device.label, why);
             refuse(&mut ws, json!({ "error": why, "video": false })).await;
             return;
         }
         Ok(Err(_)) => {
+            eprintln!("video {}: refused, the capture failed to start", device.label);
             refuse(&mut ws, json!({ "error": "the capture failed to start", "video": false })).await;
             return;
         }
@@ -223,6 +257,7 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break,
                 Some(Ok(_)) => {}
             },
+            _ = ours.notified() => break,
             // A device unpaired while it watches stops watching.
             _ = check.tick() => {
                 if app.store.device(&token).is_none() {

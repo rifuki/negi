@@ -215,7 +215,11 @@ server cannot see, and without the cost of a keyframe. Every five seconds such a
 sends `{"stats": {"n", "decode": [mid, most], "paint": [mid, most]}}`, milliseconds from a
 picture's arrival to its decoding and from decoding to the screen; negi logs it beside the
 trips it measured, so a slow screen shows where its time goes. The encoder keeps one
-reference picture, so the stream lets a decoder hold none back. The page sends text: `{"p": [x, y, mask]}`
+reference picture, so the stream lets a decoder hold none back. Safari on iOS still keeps
+the newest picture until another arrives, so 100 ms after the screen settles negi encodes
+the last picture once more, an empty change of a few dozen bytes, which pushes it out. A
+device has one video at a time: a second from the same device ends the first, rather than
+counting against the limit of two. The page sends text: `{"p": [x, y, mask]}`
 moves the pointer in the video's pixels with VNC's button mask (wheel steps as buttons 8
 to 64), `{"k": [keysym, down]}` presses or releases an X11 keysym. negi posts them with
 CGEvent; `input` says whether macOS lets it (Accessibility). When it may not record the

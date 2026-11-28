@@ -63,6 +63,9 @@ struct Shared {
     // the ones after it cannot be decoded, so a clogged link is met here and not by dropping.
     paused: AtomicBool,
     last: Mutex<Option<Picture>>,
+    /// When the last picture was encoded, and whether it has been sent again since.
+    encoded: Mutex<(Instant, bool)>,
+    stopped: AtomicBool,
 }
 
 impl Shared {
@@ -112,6 +115,8 @@ impl Capture {
             want_key: AtomicBool::new(true),
             paused: AtomicBool::new(false),
             last: Mutex::new(None),
+            encoded: Mutex::new((Instant::now(), true)),
+            stopped: AtomicBool::new(false),
         });
 
         let filter = SCContentFilter::create()
@@ -148,6 +153,7 @@ impl Capture {
                         let key = on_frame.want_key.swap(false, Ordering::AcqRel);
                         // The picture is ScreenCaptureKit's, alive for this call, at the configured size.
                         unsafe { on_frame.encoder.encode(image, on_frame.micros(), key) };
+                        *on_frame.encoded.lock().unwrap_or_else(|e| e.into_inner()) = (Instant::now(), false);
                     }
                     let kept = Picture(unsafe { CFRetain(image.cast_const()) }.cast_mut());
                     *on_frame.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(kept);
@@ -156,6 +162,8 @@ impl Capture {
             )
             .map_err(|e| e.to_string())?;
         stream.start_capture().map_err(|_| "negi may not record the screen".to_owned())?;
+        let nudging = shared.clone();
+        std::thread::spawn(move || nudge(&nudging));
         Ok(Self { stream, shared, geometry })
     }
 
@@ -192,8 +200,40 @@ impl Capture {
     }
 }
 
+/// How long the screen stays still after a change before that picture is sent once more.
+const NUDGE_AFTER: Duration = Duration::from_millis(100);
+
+/// Safari on iOS keeps the newest picture inside its decoder until another arrives. A screen
+/// sends one only when it changes, so the last change of a burst, a typed letter, showed only
+/// with the next one, seconds late. A copy of it once the screen settles, encoded as an empty
+/// change of a few dozen bytes, pushes it out.
+fn nudge(shared: &Shared) {
+    while !shared.stopped.load(Ordering::Acquire) {
+        std::thread::sleep(NUDGE_AFTER / 2);
+        if shared.paused.load(Ordering::Acquire) {
+            continue;
+        }
+        let due = {
+            let mut encoded = shared.encoded.lock().unwrap_or_else(|e| e.into_inner());
+            let due = !encoded.1 && encoded.0.elapsed() >= NUDGE_AFTER;
+            if due {
+                encoded.1 = true;
+            }
+            due
+        };
+        if due {
+            let last = shared.last.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(picture) = last.as_ref() {
+                // Retained by `last` while it is encoded.
+                unsafe { shared.encoder.encode(picture.0, shared.micros(), false) };
+            }
+        }
+    }
+}
+
 impl Drop for Capture {
     fn drop(&mut self) {
+        self.shared.stopped.store(true, Ordering::Release);
         let _ = self.stream.stop_capture();
     }
 }
