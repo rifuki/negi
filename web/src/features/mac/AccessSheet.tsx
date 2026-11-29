@@ -44,7 +44,7 @@ const STEPS: { pane: Pane; title: string; why: string; place: string; list: stri
   {
     pane: "record",
     title: "Screen Recording",
-    why: "So negi can show your screen as live video.",
+    why: "To see the screen",
     place: "Privacy & Security",
     list: "Screen & System Audio Recording",
     add: true,
@@ -52,7 +52,7 @@ const STEPS: { pane: Pane; title: string; why: string; place: string; list: stri
   {
     pane: "control",
     title: "Accessibility",
-    why: "So your taps, clicks and keys reach the Mac.",
+    why: "To control it",
     place: "Privacy & Security",
     list: "Accessibility",
     add: true,
@@ -60,7 +60,7 @@ const STEPS: { pane: Pane; title: string; why: string; place: string; list: stri
   {
     pane: "sharing",
     title: "Screen Sharing",
-    why: "Optional. Used only when live video cannot start, and asks for your Mac login.",
+    why: "Optional, VNC backup",
     place: "General, Sharing",
     list: "Screen Sharing",
     add: false,
@@ -75,11 +75,7 @@ export function AccessSheet() {
       <div className="flex items-center gap-4 rounded-md bg-hero px-4 py-3 text-hero-ink">
         <Pose art="toggle" className="size-[76px] shrink-0" />
         <p className="text-sm font-medium text-balance">
-          {data?.supported === false
-            ? "Live video and control are only on a Mac."
-            : ready
-              ? "All set. negi can show your screen and take your taps."
-              : "Two switches on your Mac. Each step here turns done by itself as soon as it is on."}
+          {data?.supported === false ? "Only on a Mac." : ready ? "All set." : "Turn on negi in two lists. Each step checks itself."}
         </p>
       </div>
       {error && <p className="px-1 text-sm text-destructive">{error.message}</p>}
@@ -91,9 +87,8 @@ export function AccessSheet() {
         </ol>
       )}
       {data?.supported !== false && (
-        <p className="rounded-md bg-card px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-          <span className="font-semibold text-foreground">On already, but still not done?</span> That switch belongs to an older negi. Select negi in the list, remove it
-          with <kbd className="font-mono font-bold">−</kbd>, then add it again with <kbd className="font-mono font-bold">+</kbd>.
+        <p className="px-1 text-xs text-muted-foreground">
+          On but not done? Remove negi with <kbd className="font-mono font-bold">−</kbd>, add it again with <kbd className="font-mono font-bold">+</kbd>.
         </p>
       )}
     </Frame>
@@ -128,19 +123,6 @@ function Step({ n, step, done }: { n: number; step: (typeof STEPS)[number]; done
       {shown && (
         <>
           <Settings place={step.place} list={step.list} />
-          <ol className="grid gap-1.5 pl-1 text-sm">
-            <Line k={1}>Tap Open on Mac below. System Settings opens on this page.</Line>
-            {step.add ? (
-              <>
-                <Line k={2}>Turn on the switch next to negi.</Line>
-                <Line k={3}>
-                  Not in the list? Press <kbd className="font-mono font-bold">+</kbd>, or drag negi in from the Finder window that Show negi opens.
-                </Line>
-              </>
-            ) : (
-              <Line k={2}>Turn on Screen Sharing.</Line>
-            )}
-          </ol>
           <div className="flex flex-wrap gap-2">
             <Button size="md" variant={done ? "soft" : "default"} disabled={opener.isPending} onClick={() => opener.mutate(step.pane)} className="flex-1">
               <ArrowSquareOutIcon weight="bold" size={16} />
@@ -154,18 +136,9 @@ function Step({ n, step, done }: { n: number; step: (typeof STEPS)[number]; done
             )}
           </div>
           {opener.isError && <p className="text-xs text-destructive">{opener.error.message}</p>}
-          {opener.isSuccess && !done && <p className="text-xs text-muted-foreground">Opened on your Mac. This turns done by itself once the switch is on.</p>}
+          {opener.isSuccess && !done && <p className="text-xs text-muted-foreground">Opened on your Mac.</p>}
         </>
       )}
-    </li>
-  );
-}
-
-function Line({ k, children }: { k: number; children: React.ReactNode }) {
-  return (
-    <li className="flex gap-2">
-      <span className="w-3 shrink-0 text-right text-xs leading-5 font-bold text-muted-foreground tabular-nums">{k}</span>
-      <span className="min-w-0 leading-5">{children}</span>
     </li>
   );
 }

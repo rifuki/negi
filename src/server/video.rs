@@ -256,6 +256,10 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
                             "video {}: trip {mid}/{most} ms, page {stats}",
                             device.label
                         );
+                        // The page shows it beside the title, so a slow link is seen as one.
+                        if say(&mut ws, json!({ "trip": mid })).await.is_err() {
+                            break;
+                        }
                     } else if said.get("key").is_some() {
                         capture.keyframe();
                     }

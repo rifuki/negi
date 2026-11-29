@@ -1,7 +1,7 @@
 // The host's own screen, seen and worked with touch: live video from negi itself, or the
 // host's screen sharing (VNC) when video cannot be had.
 
-import { ArrowClockwiseIcon, PlugsConnectedIcon, PlugsIcon, CaretLeftIcon, EyeIcon, EyeSlashIcon, HandPointingIcon, HandsClappingIcon, LockSimpleIcon, UserIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, BroadcastIcon, DesktopIcon, PlugsConnectedIcon, PlugsIcon, CaretLeftIcon, EyeIcon, EyeSlashIcon, HandPointingIcon, HandsClappingIcon, LockSimpleIcon, UserIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -126,6 +126,8 @@ export function ScreenPage() {
   const [note, setNote] = useState("");
   // How the picture comes: negi's own live video, or Screen Sharing (VNC) when video is refused.
   const [via, setVia] = useState<"video" | "vnc" | null>(null);
+  // The server's middle round trip for a picture over the last five seconds, on video.
+  const [trip, setTrip] = useState<number | null>(null);
   // Screen sharing for the next connection only, after video failed to start.
   const skipVideo = useRef(false);
 
@@ -171,11 +173,12 @@ export function ScreenPage() {
         // app on a phone, which seldom reloads, stayed on slower screen sharing for good.
         socket.close();
         skipVideo.current = true;
-        const where = `System Settings, Privacy & Security${mac ? " on your Mac" : ""}`;
         setNote(
           answer.error?.includes("record")
-            ? `Live video needs Screen Recording for negi in ${where}. Showing screen sharing instead; reconnect once it is allowed.`
-            : "Live video did not start this time, so this is screen sharing. Reconnect to try video again.",
+            ? "Screen Recording is off, so this is VNC."
+            : answer.error?.includes("two devices")
+              ? "Video is open on 2 other devices, so this is VNC."
+              : "Video didn't start, so this is VNC.",
         );
         return live && setAttempt((n) => n + 1);
       }
@@ -187,14 +190,18 @@ export function ScreenPage() {
         retries.current = 0;
         setNote(
           answer.input === false
-            ? `To control it, allow negi in System Settings, Privacy & Security, Accessibility${mac ? " on your Mac" : ""}. If negi is on there already, remove it with − and add it again.`
+            ? "Accessibility is off, so you can only look."
             : "",
         );
         viewer.current = new VideoViewer(target, socket, answer.video, dropped);
         setVia("video");
+        setTrip(null);
         // The server says so the moment control is allowed; the note goes without a reconnect.
         socket.addEventListener("message", (e) => {
-          if (typeof e.data === "string" && (JSON.parse(e.data) as { input?: boolean }).input) setNote("");
+          if (typeof e.data !== "string") return;
+          const said = JSON.parse(e.data) as { input?: boolean; trip?: number };
+          if (said.input) setNote("");
+          if (typeof said.trip === "number") setTrip(said.trip);
         });
         setPhase({ is: "showing" });
         return;
@@ -460,14 +467,14 @@ export function ScreenPage() {
   }, [phase]);
 
   return (
-    <main className="flex h-full flex-col gap-3 pt-[max(12px,var(--safe-top))] pr-[max(12px,env(safe-area-inset-right))] pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(12px,env(safe-area-inset-left))] land:grid land:grid-cols-[auto_minmax(0,1fr)_auto] land:grid-rows-[auto_minmax(0,1fr)_auto] land:gap-2 land:pt-2 land:pb-[max(8px,env(safe-area-inset-bottom))]">
-      <header className="flex shrink-0 items-center gap-2 land:row-span-3 land:flex-col">
+    <main className="flex h-full flex-col gap-3 pt-[max(12px,var(--safe-top))] pr-[max(12px,env(safe-area-inset-right))] pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(12px,env(safe-area-inset-left))] land:grid land:grid-cols-[auto_minmax(0,1fr)_auto] land:grid-rows-[minmax(0,1fr)_auto] land:gap-2 land:pt-2 land:pb-[max(8px,env(safe-area-inset-bottom))]">
+      <header className="flex shrink-0 items-center gap-2 land:row-span-2 land:flex-col">
         <Button variant="soft" size="icon" aria-label="Back to sessions" onClick={() => navigate({ to: "/" })}>
           <CaretLeftIcon weight="bold" size={20} />
         </Button>
         <div className="min-w-0 flex-1 px-1 land:sr-only">
           <h1 className="truncate text-lg font-semibold">{mac ? "Your Mac's screen" : "Your computer's screen"}</h1>
-          {phase.is === "showing" && via && <p className="truncate text-xs text-muted-foreground">{via === "video" ? "Live video from negi" : "Screen sharing (VNC)"}</p>}
+          {phase.is === "showing" && via && <Via via={via} trip={trip} className="text-xs" />}
         </div>
         {phase.is === "showing" && (
           <Tip label="Disconnect" hint="Stop sharing the screen" side="bottom">
@@ -491,26 +498,26 @@ export function ScreenPage() {
           </Tip>
         )}
         {phase.is === "showing" && via && (
-          <p className="hidden text-center text-[11px] leading-tight font-medium text-muted-foreground land:mt-auto land:block">{via === "video" ? "Video" : "VNC"}</p>
+          <Via via={via} trip={trip} className="hidden text-[11px] land:mt-auto land:flex land:flex-col land:gap-0.5" />
         )}
       </header>
       {note && (phase.is === "showing" || phase.is === "ended") && (
-        <p role="status" className="flex shrink-0 items-start gap-1.5 px-1 text-sm text-muted-foreground land:col-start-2 land:row-start-1 land:text-xs">
+        <p role="status" className="flex shrink-0 items-start gap-1.5 px-1 text-sm text-muted-foreground land:relative land:z-20 land:col-start-2 land:row-start-1 land:m-2 land:self-start land:justify-self-center land:rounded-md land:bg-popover/95 land:px-3 land:py-1.5 land:text-xs land:text-popover-foreground land:shadow-sm">
           <WarningCircleIcon weight="fill" size={16} className="mt-0.5 shrink-0" />
           <span className="min-w-0 flex-1">
             {note}
-            {mac && note.includes("System Settings") && (
+            {mac && note.includes(" is off") && (
               <>
                 {" "}
                 <button type="button" onClick={() => openSheet({ kind: "access" })} className="font-semibold text-foreground underline underline-offset-2">
-                  Show me how
+                  Fix
                 </button>
               </>
             )}
           </span>
         </p>
       )}
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-term land:col-start-2 land:row-start-2">
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-term land:col-start-2 land:row-start-1">
         <div ref={stage} className="pointer-events-none absolute inset-0">
           <div ref={pointer} hidden className="absolute top-0 left-0 z-10 size-0">
             {/* Sized in the screen's own pixels, but never under 22 px, and kept that size while
@@ -555,9 +562,9 @@ export function ScreenPage() {
               {phase.why === STOPPED ? <PlugsConnectedIcon weight="bold" size={18} /> : <ArrowClockwiseIcon weight="bold" size={18} />}
               {phase.why === STOPPED ? "Connect" : "Reconnect"}
             </Button>
-            {mac && phase.why.includes("System Settings") && (
+            {mac && phase.why.includes("Sharing") && (
               <Button variant="soft" className="w-full" onClick={() => openSheet({ kind: "access" })}>
-                Show me how
+                Fix
               </Button>
             )}
             {remembered && (
@@ -620,7 +627,7 @@ export function ScreenPage() {
         )}
       </div>
       {phase.is === "showing" && touch && (
-        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 land:col-start-3 land:row-span-3 land:row-start-1 land:min-h-0 land:grid-cols-1 land:grid-rows-[minmax(0,1fr)_auto] land:justify-items-end">
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 land:col-start-3 land:row-span-2 land:row-start-1 land:min-h-0 land:grid-cols-1 land:grid-rows-[minmax(0,1fr)_auto] land:justify-items-end">
           <textarea
             ref={typist}
             aria-label="Type on the computer"
@@ -673,11 +680,22 @@ export function ScreenPage() {
         </div>
       )}
       {phase.is === "showing" && touch && soft && (
-        <div className="shrink-0 land:col-start-2 land:row-start-3">
+        <div className="shrink-0 land:col-start-2 land:row-start-2">
           <SoftKeys press={key} symOf={symOf} />
         </div>
       )}
     </main>
+  );
+}
+
+/** How the picture comes, as an icon and a number: live video with its round trip, or VNC. */
+function Via({ via, trip, className }: { via: "video" | "vnc"; trip: number | null; className?: string }) {
+  const live = via === "video";
+  return (
+    <p className={cn("flex items-center gap-1 font-semibold tabular-nums", live ? "text-mint" : "text-muted-foreground", className)} title={live ? "Live video" : "Screen Sharing (VNC)"}>
+      {live ? <BroadcastIcon weight="bold" size={14} /> : <DesktopIcon weight="bold" size={14} />}
+      {live ? (trip === null ? "Live" : `${trip} ms`) : "VNC"}
+    </p>
   );
 }
 
