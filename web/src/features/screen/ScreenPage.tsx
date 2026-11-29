@@ -123,6 +123,8 @@ export function ScreenPage() {
   const [remember, setRemember] = useState(true);
   // Why video or control is missing, when the Mac's permissions are the reason.
   const [note, setNote] = useState("");
+  // How the picture comes: negi's own live video, or Screen Sharing (VNC) when video is refused.
+  const [via, setVia] = useState<"video" | "vnc" | null>(null);
   // Screen sharing for the next connection only, after video failed to start.
   const skipVideo = useRef(false);
 
@@ -188,6 +190,7 @@ export function ScreenPage() {
             : "",
         );
         viewer.current = new VideoViewer(target, socket, answer.video, dropped);
+        setVia("video");
         // The server says so the moment control is allowed; the note goes without a reconnect.
         socket.addEventListener("message", (e) => {
           if (typeof e.data === "string" && (JSON.parse(e.data) as { input?: boolean }).input) setNote("");
@@ -214,6 +217,7 @@ export function ScreenPage() {
         retries.current = 0;
         if (keeping.current && remembered) void keep(remembered);
         keeping.current = false;
+        setVia("vnc");
         setPhase({ is: "showing" });
       });
       rfb.addEventListener("securityfailure", () => {
@@ -455,12 +459,15 @@ export function ScreenPage() {
   }, [phase]);
 
   return (
-    <main className="flex h-full flex-col gap-3 pt-[max(12px,var(--safe-top))] pr-[max(12px,env(safe-area-inset-right))] pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(12px,env(safe-area-inset-left))] land:grid land:grid-cols-[auto_minmax(0,1fr)] land:grid-rows-[auto_minmax(0,1fr)_auto] land:gap-2 land:pt-2 land:pb-[max(8px,env(safe-area-inset-bottom))]">
+    <main className="flex h-full flex-col gap-3 pt-[max(12px,var(--safe-top))] pr-[max(12px,env(safe-area-inset-right))] pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(12px,env(safe-area-inset-left))] land:grid land:grid-cols-[auto_minmax(0,1fr)_auto] land:grid-rows-[auto_minmax(0,1fr)_auto] land:gap-2 land:pt-2 land:pb-[max(8px,env(safe-area-inset-bottom))]">
       <header className="flex shrink-0 items-center gap-2 land:row-span-3 land:flex-col">
         <Button variant="soft" size="icon" aria-label="Back to sessions" onClick={() => navigate({ to: "/" })}>
           <CaretLeftIcon weight="bold" size={20} />
         </Button>
-        <h1 className="min-w-0 flex-1 truncate px-1 text-lg font-semibold land:sr-only">{mac ? "Your Mac's screen" : "Your computer's screen"}</h1>
+        <div className="min-w-0 flex-1 px-1 land:sr-only">
+          <h1 className="truncate text-lg font-semibold">{mac ? "Your Mac's screen" : "Your computer's screen"}</h1>
+          {phase.is === "showing" && via && <p className="truncate text-xs text-muted-foreground">{via === "video" ? "Live video from negi" : "Screen sharing (VNC)"}</p>}
+        </div>
         {phase.is === "showing" && (
           <Tip label="Disconnect" hint="Stop sharing the screen" side="bottom">
             <ConfirmButton variant="soft" size="icon" aria-label="Disconnect" confirmLabel="Tap to disconnect" tone="danger" onConfirm={hangUp}>
@@ -481,6 +488,9 @@ export function ScreenPage() {
               {touch ? <HandPointingIcon weight="fill" size={20} /> : <EyeIcon weight="fill" size={20} />}
             </Button>
           </Tip>
+        )}
+        {phase.is === "showing" && via && (
+          <p className="hidden text-center text-[11px] leading-tight font-medium text-muted-foreground land:mt-auto land:block">{via === "video" ? "Video" : "VNC"}</p>
         )}
       </header>
       {note && (phase.is === "showing" || phase.is === "ended") && (
@@ -594,7 +604,7 @@ export function ScreenPage() {
         )}
       </div>
       {phase.is === "showing" && touch && (
-        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 land:col-start-2 land:row-start-3">
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 land:col-start-3 land:row-span-3 land:row-start-1 land:min-h-0 land:grid-cols-1 land:grid-rows-[minmax(0,1fr)_auto] land:justify-items-end">
           <textarea
             ref={typist}
             aria-label="Type on the computer"
@@ -609,7 +619,7 @@ export function ScreenPage() {
             onCompositionEnd={(e) => typed(e.currentTarget)}
             className="pointer-events-none absolute h-px w-px resize-none opacity-0 text-[16px]"
           />
-          <div role="toolbar" aria-label="Keys" className="no-scrollbar flex min-w-0 touch-pan-x gap-1.5 overflow-x-auto">
+          <div role="toolbar" aria-label="Keys" className="no-scrollbar flex min-w-0 touch-pan-x gap-1.5 overflow-x-auto land:grid land:min-h-0 land:touch-pan-y land:grid-cols-2 land:content-start land:overflow-x-hidden land:overflow-y-auto">
             {MODS.map(({ id, word, sign }) => (
               <button key={id} type="button" aria-pressed={held.includes(id)} onClick={() => toggle(id)} className={cn(KEY, held.includes(id) ? "bg-mint text-mint-ink" : "bg-soft")}>
                 <span className="font-sans text-base font-medium">{sign}</span>
@@ -646,7 +656,11 @@ export function ScreenPage() {
           />
         </div>
       )}
-      {phase.is === "showing" && touch && soft && <SoftKeys press={key} symOf={symOf} />}
+      {phase.is === "showing" && touch && soft && (
+        <div className="shrink-0 land:col-start-2 land:row-start-3">
+          <SoftKeys press={key} symOf={symOf} />
+        </div>
+      )}
     </main>
   );
 }
