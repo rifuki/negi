@@ -32,6 +32,24 @@ pub fn allowed(ask: bool) -> bool {
     }
 }
 
+/// [`allowed`], answered by a new run of this binary. A running process keeps the answer it
+/// first got, so a permission given while negi runs went unseen until a restart.
+pub fn may_control(ask: bool) -> bool {
+    let Ok(exe) = std::env::current_exe() else { return allowed(ask) };
+    let mut check = std::process::Command::new(exe);
+    check.arg("can-control");
+    if ask {
+        check.arg("--ask");
+    }
+    check
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or_else(|_| allowed(ask))
+}
+
 const LEFT: u8 = 1;
 const MIDDLE: u8 = 2;
 const RIGHT: u8 = 4;

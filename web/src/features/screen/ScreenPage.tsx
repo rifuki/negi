@@ -20,7 +20,7 @@ import { SoftKeys } from "@/components/SoftKeys";
 import { attach, type Host } from "./trackpad";
 import { canDecode, type VideoAnswer, VideoViewer } from "./video";
 
-const KEY = "flex h-ctl min-w-ctl shrink-0 items-center justify-center gap-1 rounded-sm px-3 font-mono text-sm font-bold";
+const KEY = "flex h-ctl min-w-ctl shrink-0 land:h-ctl-sm land:min-w-ctl-sm items-center justify-center gap-1 rounded-sm px-3 font-mono text-sm font-bold";
 
 // `account`: live video asks for the Mac's password of that account, once per device.
 type Phase = { is: "connecting" } | { is: "asking"; wants: string[]; wrong?: boolean; account?: string; problem?: string } | { is: "showing" } | { is: "ended"; why: string };
@@ -182,8 +182,16 @@ export function ScreenPage() {
       }
       if (answer.ok && answer.video) {
         retries.current = 0;
-        setNote(answer.input === false ? `To control it, allow negi in System Settings, Privacy & Security, Accessibility${mac ? " on your Mac" : ""}.` : "");
+        setNote(
+          answer.input === false
+            ? `To control it, allow negi in System Settings, Privacy & Security, Accessibility${mac ? " on your Mac" : ""}. If negi is on there already, remove it with − and add it again.`
+            : "",
+        );
         viewer.current = new VideoViewer(target, socket, answer.video, dropped);
+        // The server says so the moment control is allowed; the note goes without a reconnect.
+        socket.addEventListener("message", (e) => {
+          if (typeof e.data === "string" && (JSON.parse(e.data) as { input?: boolean }).input) setNote("");
+        });
         setPhase({ is: "showing" });
         return;
       }
@@ -447,12 +455,12 @@ export function ScreenPage() {
   }, [phase]);
 
   return (
-    <main className="flex h-full flex-col gap-3 px-3 pt-[max(12px,var(--safe-top))] pb-[max(12px,env(safe-area-inset-bottom))]">
-      <header className="flex shrink-0 items-center gap-2">
+    <main className="flex h-full flex-col gap-3 pt-[max(12px,var(--safe-top))] pr-[max(12px,env(safe-area-inset-right))] pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(12px,env(safe-area-inset-left))] land:grid land:grid-cols-[auto_minmax(0,1fr)] land:grid-rows-[auto_minmax(0,1fr)_auto] land:gap-2 land:pt-2 land:pb-[max(8px,env(safe-area-inset-bottom))]">
+      <header className="flex shrink-0 items-center gap-2 land:row-span-3 land:flex-col">
         <Button variant="soft" size="icon" aria-label="Back to sessions" onClick={() => navigate({ to: "/" })}>
           <CaretLeftIcon weight="bold" size={20} />
         </Button>
-        <h1 className="min-w-0 flex-1 truncate px-1 text-lg font-semibold">{mac ? "Your Mac's screen" : "Your computer's screen"}</h1>
+        <h1 className="min-w-0 flex-1 truncate px-1 text-lg font-semibold land:sr-only">{mac ? "Your Mac's screen" : "Your computer's screen"}</h1>
         {phase.is === "showing" && (
           <Tip label="Disconnect" hint="Stop sharing the screen" side="bottom">
             <ConfirmButton variant="soft" size="icon" aria-label="Disconnect" confirmLabel="Tap to disconnect" tone="danger" onConfirm={hangUp}>
@@ -476,12 +484,12 @@ export function ScreenPage() {
         )}
       </header>
       {note && (phase.is === "showing" || phase.is === "ended") && (
-        <p role="status" className="flex shrink-0 items-start gap-1.5 px-1 text-sm text-muted-foreground">
+        <p role="status" className="flex shrink-0 items-start gap-1.5 px-1 text-sm text-muted-foreground land:col-start-2 land:row-start-1 land:text-xs">
           <WarningCircleIcon weight="fill" size={16} className="mt-0.5 shrink-0" />
           {note}
         </p>
       )}
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-term">
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-term land:col-start-2 land:row-start-2">
         <div ref={stage} className="pointer-events-none absolute inset-0">
           <div ref={pointer} hidden className="absolute top-0 left-0 z-10 size-0">
             {/* Sized in the screen's own pixels, but never under 22 px, and kept that size while
@@ -586,7 +594,7 @@ export function ScreenPage() {
         )}
       </div>
       {phase.is === "showing" && touch && (
-        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 land:col-start-2 land:row-start-3">
           <textarea
             ref={typist}
             aria-label="Type on the computer"

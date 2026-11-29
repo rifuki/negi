@@ -62,7 +62,9 @@ the Mac, buttons and wheel included, and Esc takes it back.
 The screen comes as live video from negi itself. macOS asks once for Screen Recording
 (to see it) and Accessibility (to drive it), for negi or the terminal it runs in. Without
 them negi falls back to Screen Sharing (System Settings, General, Sharing), which asks for
-your Mac login.
+your Mac login. If the page still asks for Accessibility while negi is switched on in that
+list, the grant belongs to an older negi: remove it with − and add `~/.local/bin/negi` again.
+The page notices within two seconds, without a reconnect.
 
 ## Safe by default
 

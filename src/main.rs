@@ -121,6 +121,13 @@ enum Command {
     },
     #[command(hide = true)]
     Version,
+    /// Exits 0 when this binary may post input; the server asks it of a new process
+    #[cfg(target_os = "macos")]
+    #[command(hide = true)]
+    CanControl {
+        #[arg(long)]
+        ask: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -208,6 +215,10 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             mux::text_in(&link, &pane, &text, enter).await.map_err(|e| e.to_string())?;
         }
         Command::Version => println!("negi {}", server::VERSION),
+        #[cfg(target_os = "macos")]
+        Command::CanControl { ask } => {
+            return Ok(if negi::stream::input::allowed(ask) { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

@@ -33,7 +33,7 @@ export function KeyboardMenu({ phone, negi, onPhone, onNegi }: KeyboardMenuProps
           aria-pressed={on}
           // Keeps the focus where it is, so the phone's keyboard stays up while the menu opens.
           onPointerDown={(e) => e.preventDefault()}
-          className={cn(on && "bg-mint text-mint-ink hover:bg-mint")}
+          className={cn("land:size-ctl-sm", on && "bg-mint text-mint-ink hover:bg-mint")}
         >
           <KeyboardIcon weight="bold" size={22} />
         </Button>

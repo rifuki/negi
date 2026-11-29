@@ -101,6 +101,9 @@ impl Drop for Showing {
     }
 }
 
+/// How often a screen without control looks again for the permission.
+const RECHECK: Duration = Duration::from_secs(2);
+
 /// One of the captures allowed at once, given back when dropped.
 struct Slot;
 impl Slot {
@@ -195,7 +198,7 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
     static ASKED: Once = Once::new();
     let mut ask = false;
     ASKED.call_once(|| ask = true);
-    let control = input::allowed(ask);
+    let mut control = tokio::task::spawn_blocking(move || input::may_control(ask)).await.unwrap_or(false);
     let g = capture.geometry;
     let ok = json!({ "ok": true, "build": super::build(), "video": { "width": g.width, "height": g.height }, "input": control });
     if say(&mut ws, ok).await.is_err() {
@@ -209,6 +212,9 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
     let mut flight = Flight::new();
     let mut check = tokio::time::interval(Duration::from_secs(15));
     check.reset();
+    // Until control is allowed, it is looked for again, and the page told the moment it is.
+    let mut recheck = tokio::time::interval(RECHECK);
+    recheck.reset();
     loop {
         tokio::select! {
             picture = rx.recv() => {
@@ -258,6 +264,12 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
                 Some(Ok(_)) => {}
             },
             _ = ours.notified() => break,
+            _ = recheck.tick(), if !control => {
+                control = tokio::task::spawn_blocking(|| input::may_control(false)).await.unwrap_or(false);
+                if control && say(&mut ws, json!({ "input": true })).await.is_err() {
+                    break;
+                }
+            }
             // A device unpaired while it watches stops watching.
             _ = check.tick() => {
                 if app.store.device(&token).is_none() {

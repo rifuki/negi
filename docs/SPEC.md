@@ -222,7 +222,9 @@ device has one video at a time: a second from the same device ends the first, ra
 counting against the limit of two. The page sends text: `{"p": [x, y, mask]}`
 moves the pointer in the video's pixels with VNC's button mask (wheel steps as buttons 8
 to 64), `{"k": [keysym, down]}` presses or releases an X11 keysym. negi posts them with
-CGEvent; `input` says whether macOS lets it (Accessibility). When it may not record the
+CGEvent; `input` says whether macOS lets it (Accessibility). A process keeps the first answer
+macOS gives it, so negi asks a new run of itself (`negi can-control`), and while the answer is
+no it asks again every two seconds and sends `{"input": true}` once it is yes. When it may not record the
 screen the answer is `{"error": ..., "video": false}`, and the page uses screen sharing.
 
 Screen sharing, otherwise: VNC on `127.0.0.1:5900`. The first message is `{"token": ...}`;
