@@ -7,6 +7,7 @@ import { type SheetState, useApp } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { close, Title } from "./shared";
 import { DeviceSheet } from "./DeviceSheet";
+import { AccessSheet } from "@/features/mac/AccessSheet";
 import { MacSheet } from "@/features/mac/MacSheet";
 import { NewSession } from "./NewSession";
 import { PaneSheet } from "./PaneSheet";
@@ -39,6 +40,7 @@ export function Sheets() {
       {shown?.kind === "pane" && <PaneSheet id={shown.pane} />}
       {shown?.kind === "device" && <DeviceSheet />}
       {shown?.kind === "mac" && <MacSheet />}
+      {shown?.kind === "access" && <AccessSheet />}
       {shown?.kind === "working" && <WorkingSheet />}
     </>
   );

@@ -37,6 +37,16 @@ fn content(fresh: bool) -> Result<Arc<SCShareableContent>, String> {
     Ok(content)
 }
 
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+}
+
+/// Whether this process may record the screen, without asking.
+pub fn may_record() -> bool {
+    unsafe { CGPreflightScreenCaptureAccess() }
+}
+
 /// What the capture is: its size in pixels, and the display's place on the desktop in points.
 #[derive(Clone, Copy, Debug)]
 pub struct Geometry {

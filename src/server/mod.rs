@@ -1,5 +1,6 @@
 //! The HTTP and WebSocket front. Binds loopback only; a tailnet proxy is the way in.
 
+mod access;
 mod fits;
 mod guard;
 mod mac;
@@ -68,6 +69,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/screen", get(screen))
         .route("/api/screen/seal", post(screen::seal))
         .route("/api/screen/verify", post(verify_screen))
+        .route("/api/screen/access", get(access::status))
+        .route("/api/screen/settings", post(access::open))
         .route("/api/mac", get(mac::status))
         .route("/api/speed/down", get(mac::down))
         .route(

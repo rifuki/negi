@@ -100,6 +100,7 @@ const RETRIES = 3;
 export function ScreenPage() {
   const navigate = useNavigate();
   const mac = useApp((s) => s.os === "macos");
+  const openSheet = useApp((s) => s.openSheet);
   const stage = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
   const [phase, setPhase] = useState<Phase>({ is: "connecting" });
@@ -496,7 +497,17 @@ export function ScreenPage() {
       {note && (phase.is === "showing" || phase.is === "ended") && (
         <p role="status" className="flex shrink-0 items-start gap-1.5 px-1 text-sm text-muted-foreground land:col-start-2 land:row-start-1 land:text-xs">
           <WarningCircleIcon weight="fill" size={16} className="mt-0.5 shrink-0" />
-          {note}
+          <span className="min-w-0 flex-1">
+            {note}
+            {mac && note.includes("System Settings") && (
+              <>
+                {" "}
+                <button type="button" onClick={() => openSheet({ kind: "access" })} className="font-semibold text-foreground underline underline-offset-2">
+                  Show me how
+                </button>
+              </>
+            )}
+          </span>
         </p>
       )}
       <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-term land:col-start-2 land:row-start-2">
@@ -544,6 +555,11 @@ export function ScreenPage() {
               {phase.why === STOPPED ? <PlugsConnectedIcon weight="bold" size={18} /> : <ArrowClockwiseIcon weight="bold" size={18} />}
               {phase.why === STOPPED ? "Connect" : "Reconnect"}
             </Button>
+            {mac && phase.why.includes("System Settings") && (
+              <Button variant="soft" className="w-full" onClick={() => openSheet({ kind: "access" })}>
+                Show me how
+              </Button>
+            )}
             {remembered && (
               <button
                 type="button"

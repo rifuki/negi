@@ -19,7 +19,7 @@ use super::App;
 
 /// Where the machine's screen sharing listens: port 5900 on loopback, or the port named
 /// in `NEGI_VNC_PORT`, which is how the tests point it at a stand-in.
-fn vnc() -> SocketAddr {
+pub(super) fn vnc() -> SocketAddr {
     let port = std::env::var("NEGI_VNC_PORT")
         .ok()
         .and_then(|p| p.parse().ok())

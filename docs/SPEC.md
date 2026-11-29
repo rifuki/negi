@@ -224,7 +224,14 @@ moves the pointer in the video's pixels with VNC's button mask (wheel steps as b
 to 64), `{"k": [keysym, down]}` presses or releases an X11 keysym. negi posts them with
 CGEvent; `input` says whether macOS lets it (Accessibility). A process keeps the first answer
 macOS gives it, so negi asks a new run of itself (`negi can-control`), and while the answer is
-no it asks again every two seconds and sends `{"input": true}` once it is yes. When it may not record the
+no it asks again every two seconds and sends `{"input": true}` once it is yes.
+
+`GET /api/screen/access` answers `{"supported", "record", "control", "sharing"}` for a paired
+device: whether negi may record the screen and post input (asked of a new run, `negi access`),
+and whether Screen Sharing answers on its port. `POST /api/screen/settings` with
+`{"pane": "record" | "control" | "sharing" | "reveal"}` opens that page of System Settings on
+the Mac, or shows the negi binary in Finder to drag into a list; each is written to the audit log.
+The page's guide reads the first every two seconds while it is open. When it may not record the
 screen the answer is `{"error": ..., "video": false}`, and the page uses screen sharing.
 
 Screen sharing, otherwise: VNC on `127.0.0.1:5900`. The first message is `{"token": ...}`;

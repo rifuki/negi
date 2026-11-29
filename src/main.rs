@@ -128,6 +128,10 @@ enum Command {
         #[arg(long)]
         ask: bool,
     },
+    /// Prints whether this binary may record the screen and post input, as JSON
+    #[cfg(target_os = "macos")]
+    #[command(hide = true)]
+    Access,
 }
 
 fn main() -> ExitCode {
@@ -219,6 +223,11 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::CanControl { ask } => {
             return Ok(if negi::stream::input::allowed(ask) { ExitCode::SUCCESS } else { ExitCode::FAILURE });
         }
+        #[cfg(target_os = "macos")]
+        Command::Access => println!(
+            "{}",
+            serde_json::json!({ "record": negi::stream::capture::may_record(), "control": negi::stream::input::allowed(false) })
+        ),
     }
     Ok(ExitCode::SUCCESS)
 }

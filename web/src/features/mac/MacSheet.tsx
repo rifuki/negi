@@ -1,4 +1,4 @@
-import { ArrowsClockwiseIcon, CircleNotchIcon, GlobeIcon, LaptopIcon, LinkSimpleIcon } from "@phosphor-icons/react";
+import { ArrowsClockwiseIcon, CaretRightIcon, CircleNotchIcon, GlobeIcon, LaptopIcon, LinkSimpleIcon, MonitorIcon } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import { createElement, type ReactNode, useState } from "react";
 import { Tile } from "@/components/Tile";
@@ -43,6 +43,7 @@ export function MacSheet() {
   const internet = useMutation({ mutationFn: testInternet });
   const wifi = data?.wifi;
   const battery = data?.battery;
+  const openSheet = useApp((s) => s.openSheet);
   return (
     <Frame title={mac ? "Your Mac" : "Your computer"} lead={<Tile icon={LaptopIcon} tone="accent" seed="mac" size="sm" />}>
       {isPending && <p className="px-2 text-sm text-muted-foreground">Reading…</p>}
@@ -61,6 +62,18 @@ export function MacSheet() {
         </Group>
       )}
 
+      {mac && (
+        <Group>
+          <Row
+            icon={MonitorIcon}
+            tone="quiet"
+            label="Set up the screen"
+            sub="Screen Recording and Accessibility, step by step"
+            end={<CaretRightIcon weight="bold" size={16} className="text-muted-foreground" />}
+            onClick={() => openSheet({ kind: "access" })}
+          />
+        </Group>
+      )}
       <Test
         icon={LinkSimpleIcon}
         title={mac ? "This phone ↔ Mac" : "This phone ↔ computer"}
