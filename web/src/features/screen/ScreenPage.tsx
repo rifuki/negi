@@ -20,7 +20,7 @@ import { SoftKeys } from "@/components/SoftKeys";
 import { attach, type Host } from "./trackpad";
 import { canDecode, type VideoAnswer, VideoViewer } from "./video";
 
-const KEY = "flex h-ctl min-w-ctl shrink-0 land:h-ctl-sm land:min-w-ctl-sm items-center justify-center gap-1 rounded-sm px-3 font-mono text-sm font-bold";
+const KEY = "flex h-ctl min-w-ctl shrink-0 land:size-ctl land:min-w-0 land:rounded-full land:px-0 items-center justify-center gap-1 rounded-sm px-3 font-mono text-sm font-bold";
 
 // `account`: live video asks for the Mac's password of that account, once per device.
 type Phase = { is: "connecting" } | { is: "asking"; wants: string[]; wrong?: boolean; account?: string; problem?: string } | { is: "showing" } | { is: "ended"; why: string };
@@ -517,7 +517,7 @@ export function ScreenPage() {
           </span>
         </p>
       )}
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-term land:col-start-2 land:row-start-1">
+      <div className={cn("relative min-h-0 flex-1 overflow-hidden rounded-lg land:col-start-2 land:row-start-1", phase.is !== "showing" && "bg-term")}>
         <div ref={stage} className="pointer-events-none absolute inset-0">
           <div ref={pointer} hidden className="absolute top-0 left-0 z-10 size-0">
             {/* Sized in the screen's own pixels, but never under 22 px, and kept that size while
@@ -627,7 +627,7 @@ export function ScreenPage() {
         )}
       </div>
       {phase.is === "showing" && touch && (
-        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 land:col-start-3 land:row-span-2 land:row-start-1 land:min-h-0 land:grid-cols-1 land:grid-rows-[minmax(0,1fr)_auto] land:justify-items-end">
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 land:col-start-3 land:row-span-2 land:row-start-1 land:min-h-0 land:grid-cols-1 land:grid-rows-[minmax(0,1fr)_auto] land:justify-items-center">
           <textarea
             ref={typist}
             aria-label="Type on the computer"
@@ -642,26 +642,26 @@ export function ScreenPage() {
             onCompositionEnd={(e) => typed(e.currentTarget)}
             className="pointer-events-none absolute h-px w-px resize-none opacity-0 text-[16px]"
           />
-          <div role="toolbar" aria-label="Keys" className="no-scrollbar flex min-w-0 touch-pan-x gap-1.5 overflow-x-auto land:grid land:min-h-0 land:touch-pan-y land:grid-cols-2 land:content-start land:overflow-x-hidden land:overflow-y-auto">
+          <div role="toolbar" aria-label="Keys" className="no-scrollbar flex min-w-0 touch-pan-x gap-1.5 overflow-x-auto land:grid land:min-h-0 land:self-stretch land:touch-pan-y land:grid-cols-1 land:content-start land:overflow-x-hidden land:overflow-y-auto">
             {MODS.map(({ id, word, sign }) => (
               <button key={id} type="button" aria-pressed={held.includes(id)} onClick={() => toggle(id)} className={cn(KEY, held.includes(id) ? "bg-mint text-mint-ink" : "bg-soft")}>
                 <span className="font-sans text-base font-medium">{sign}</span>
-                {word}
+                <span className="land:sr-only">{word}</span>
               </button>
             ))}
             {(
               [
-                ["esc", SYM.esc],
-                ["tab", SYM.tab],
-                ["↑", SYM.up],
-                ["↓", SYM.down],
-                ["←", SYM.left],
-                ["→", SYM.right],
-                ["del", SYM.back],
-                ["return", SYM.enter],
+                ["esc", "esc", SYM.esc],
+                ["tab", "⇥", SYM.tab],
+                ["↑", "↑", SYM.up],
+                ["↓", "↓", SYM.down],
+                ["←", "←", SYM.left],
+                ["→", "→", SYM.right],
+                ["del", "⌫", SYM.back],
+                ["return", "↩", SYM.enter],
               ] as const
-            ).map(([word, sym]) => (
-              <RowKey key={word} word={word} hold={word !== "esc" && word !== "tab" && word !== "return"} press={() => key(sym)} />
+            ).map(([word, sign, sym]) => (
+              <RowKey key={word} word={word} sign={sign} hold={word !== "esc" && word !== "tab" && word !== "return"} press={() => key(sym)} />
             ))}
           </div>
           <KeyboardMenu
@@ -700,10 +700,11 @@ function Via({ via, trip, className }: { via: "video" | "vnc"; trip: number | nu
 }
 
 /** One key of the row under the screen; with `hold` it repeats while held. */
-function RowKey({ word, hold, press }: { word: string; hold: boolean; press: () => void }) {
+function RowKey({ word, sign, hold, press }: { word: string; sign: string; hold: boolean; press: () => void }) {
   return (
-    <button type="button" {...(hold ? repeats(press) : { onClick: press })} className={cn(KEY, "bg-soft select-none active:bg-soft-strong [-webkit-touch-callout:none]")}>
-      {word}
+    <button type="button" aria-label={word} {...(hold ? repeats(press) : { onClick: press })} className={cn(KEY, "bg-soft select-none active:bg-soft-strong [-webkit-touch-callout:none]")}>
+      <span className="land:hidden">{word}</span>
+      <span aria-hidden className="hidden font-sans text-base land:inline">{sign}</span>
     </button>
   );
 }
