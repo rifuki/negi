@@ -1,7 +1,7 @@
 // The host's own screen, seen and worked with touch: live video from negi itself, or the
 // host's screen sharing (VNC) when video cannot be had.
 
-import { ArrowClockwiseIcon, BroadcastIcon, DesktopIcon, PlugsConnectedIcon, PlugsIcon, CaretLeftIcon, EyeIcon, EyeSlashIcon, HandPointingIcon, HandsClappingIcon, LockSimpleIcon, UserIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, BroadcastIcon, FilmStripIcon, SquaresFourIcon, DesktopIcon, PlugsConnectedIcon, PlugsIcon, CaretLeftIcon, EyeIcon, EyeSlashIcon, HandPointingIcon, HandsClappingIcon, LockSimpleIcon, UserIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -97,6 +97,9 @@ const HIDDEN_MS = 20_000;
 /** How many times in a row a lost connection is taken up again by itself. */
 const RETRIES = 3;
 
+/** Which way this phone wants the picture: "video" (when it can) or "vnc". */
+const PREFER = "negi.screen.via";
+
 export function ScreenPage() {
   const navigate = useNavigate();
   const mac = useApp((s) => s.os === "macos");
@@ -130,6 +133,10 @@ export function ScreenPage() {
   const [trip, setTrip] = useState<number | null>(null);
   // Screen sharing for the next connection only, after video failed to start.
   const skipVideo = useRef(false);
+  // The way this phone asked for: live video when it can be had, or always screen sharing.
+  // Kept on the phone so the two can be compared on the same link.
+  const [prefer, setPrefer] = useState<"video" | "vnc">(() => (localStorage.getItem(PREFER) === "vnc" ? "vnc" : "video"));
+  const preferring = useRef(prefer);
 
   useEffect(() => {
     const target = stage.current;
@@ -138,7 +145,7 @@ export function ScreenPage() {
     let live = true;
     let socket: WebSocket | null = null;
     let answered = false;
-    const videoMode = !skipVideo.current && canDecode();
+    const videoMode = preferring.current === "video" && !skipVideo.current && canDecode();
     skipVideo.current = false;
     const open = (RFB?: typeof import("@novnc/novnc").default) => {
       if (!live) return;
@@ -483,6 +490,26 @@ export function ScreenPage() {
             <ConfirmButton variant="soft" size="icon" aria-label="Disconnect" confirmLabel="Tap to disconnect" tone="danger" onConfirm={hangUp}>
               <PlugsIcon weight="bold" size={20} />
             </ConfirmButton>
+          </Tip>
+        )}
+        {phase.is === "showing" && (
+          <Tip label={prefer === "video" ? "Live video" : "Screen sharing"} hint={prefer === "video" ? "Press for screen sharing (VNC)" : "Press for live video"} side="bottom">
+            <Button
+              variant="soft"
+              size="icon"
+              aria-label={prefer === "video" ? "Use screen sharing instead" : "Use live video instead"}
+              onClick={() => {
+                const next = prefer === "video" ? "vnc" : "video";
+                localStorage.setItem(PREFER, next);
+                preferring.current = next;
+                setPrefer(next);
+                retries.current = 0;
+                setPhase({ is: "connecting" });
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {prefer === "video" ? <FilmStripIcon weight="fill" size={20} /> : <SquaresFourIcon weight="fill" size={20} />}
+            </Button>
           </Tip>
         )}
         {phase.is === "showing" && (
