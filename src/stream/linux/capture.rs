@@ -58,6 +58,11 @@ pub fn may_record() -> bool {
 
 /// The most pictures a second, as on macOS.
 const EVERY: Duration = Duration::from_micros(33_333);
+/// When the next copy is asked for after one arrives: on a 60 Hz screen it then comes with
+/// the frame 33 ms after the last, where asking 33 ms later would wait for the one after that.
+const ASK_AFTER: Duration = Duration::from_millis(20);
+/// A copy this much early still goes out at once.
+const EARLY: Duration = Duration::from_millis(4);
 /// Screen buffers: one being copied into, one being encoded, one to spare.
 const POOL: usize = 3;
 
@@ -457,8 +462,30 @@ fn run(
     let mut in_flight: Option<(ExtImageCopyCaptureFrameV1, usize)> = None;
     let mut next = 0;
     let mut not_before = Instant::now();
+    // A picture that came too soon after the last one encoded waits here for its turn, unless
+    // a newer one replaces it first; on a fast screen that keeps the rate at 30 a second.
+    let mut held: Option<u64> = None;
+    let mut last = Instant::now() - EVERY;
+    let encode = |micros: u64| {
+        let mut guard = shared.encoder();
+        let Some(e) = guard.as_mut() else { return };
+        let key = shared.want_key.swap(false, Ordering::AcqRel);
+        if let Err(why) = e.encode(micros, key) {
+            eprintln!("video: {why}");
+        }
+        *shared.encoded.lock().unwrap_or_else(|e| e.into_inner()) = (Instant::now(), false);
+    };
     while !shared.stopped.load(Ordering::Acquire) {
         let now = Instant::now();
+        if let Some(micros) = held
+            && now >= last + EVERY
+        {
+            held = None;
+            last = now;
+            if !shared.paused.load(Ordering::Acquire) {
+                encode(micros);
+            }
+        }
         if in_flight.is_none() && now >= not_before {
             let f = session.create_frame(&qh, ());
             f.attach_buffer(&slots[next].wl);
@@ -467,7 +494,10 @@ fn run(
             in_flight = Some((f, next));
             next = (next + 1) % slots.len();
         }
-        let wait = if in_flight.is_some() { Duration::from_millis(100) } else { not_before.saturating_duration_since(now) };
+        let mut wait = if in_flight.is_some() { Duration::from_millis(100) } else { not_before.saturating_duration_since(now) };
+        if held.is_some() {
+            wait = wait.min((last + EVERY).saturating_duration_since(now));
+        }
         dispatch_for(&mut queue, &mut state, wait.min(Duration::from_millis(100)))?;
         if state.stopped {
             return Err("the compositor stopped the capture".into());
@@ -478,19 +508,25 @@ fn run(
         match end {
             Ok(()) => {
                 let micros = shared.micros();
-                not_before = Instant::now() + EVERY;
-                let mut guard = shared.encoder();
-                let Some(e) = guard.as_mut() else { break };
-                if let Err(why) = e.convert(index) {
-                    eprintln!("video: {why}");
+                let now = Instant::now();
+                not_before = now + ASK_AFTER;
+                {
+                    let mut guard = shared.encoder();
+                    let Some(e) = guard.as_mut() else { break };
+                    if let Err(why) = e.convert(index) {
+                        eprintln!("video: {why}");
+                        continue;
+                    }
+                }
+                held = None;
+                if shared.paused.load(Ordering::Acquire) {
                     continue;
                 }
-                if !shared.paused.load(Ordering::Acquire) {
-                    let key = shared.want_key.swap(false, Ordering::AcqRel);
-                    if let Err(why) = e.encode(micros, key) {
-                        eprintln!("video: {why}");
-                    }
-                    *shared.encoded.lock().unwrap_or_else(|e| e.into_inner()) = (Instant::now(), false);
+                if now + EARLY >= last + EVERY {
+                    last = now;
+                    encode(micros);
+                } else {
+                    held = Some(micros);
                 }
             }
             // The output changed size or format: new buffers for the new constraints. The
