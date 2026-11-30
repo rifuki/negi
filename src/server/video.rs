@@ -218,10 +218,10 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
     // Until control is allowed, it is looked for again, and the page told the moment it is.
     let mut recheck = tokio::time::interval(RECHECK);
     recheck.reset();
-    loop {
+    let why = loop {
         tokio::select! {
             picture = rx.recv() => {
-                let Some(picture) = picture else { break };
+                let Some(picture) = picture else { break "the capture ended" };
                 if paced {
                     let now = Instant::now();
                     flight.sent(picture.micros, now);
@@ -234,7 +234,7 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
                 message.extend_from_slice(&picture.micros.to_be_bytes());
                 message.extend_from_slice(&picture.data);
                 if ws.send(Message::Binary(message.into())).await.is_err() {
-                    break;
+                    break "the page went away";
                 }
                 if behind.swap(false, Ordering::AcqRel) {
                     capture.keyframe();
@@ -261,30 +261,36 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
                         );
                         // The page shows it beside the title, so a slow link is seen as one.
                         if say(&mut ws, json!({ "trip": mid })).await.is_err() {
-                            break;
+                            break "the page went away";
                         }
                     } else if said.get("key").is_some() {
                         capture.keyframe();
                     }
                 }
-                Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                Some(Ok(Message::Close(_)) | Err(_)) | None => break "the page closed it",
                 Some(Ok(_)) => {}
             },
-            _ = ours.notified() => break,
+            // The same device opened the screen again, in another tab or after a reload: this
+            // page is told, so it does not take the screen back and start a tug of war.
+            _ = ours.notified() => {
+                let _ = say(&mut ws, json!({ "replaced": true })).await;
+                break "the same device opened it again";
+            }
             _ = recheck.tick(), if !control => {
                 control = tokio::task::spawn_blocking(|| input::may_control(false)).await.unwrap_or(false);
                 if control && say(&mut ws, json!({ "input": true })).await.is_err() {
-                    break;
+                    break "the page went away";
                 }
             }
             // A device unpaired while it watches stops watching.
             _ = check.tick() => {
                 if app.store.device(&token).is_none() {
-                    break;
+                    break "the device was unpaired";
                 }
             }
         }
-    }
+    };
+    eprintln!("video {}: closed, {why}", device.label);
     // Let go of anything still held, so the computer is not left with a button or key down.
     input.release();
     // Stopping waits on macOS; it does so off the server's own threads.

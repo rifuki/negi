@@ -226,7 +226,13 @@ export function ScreenPage() {
         // The server says so the moment control is allowed; the note goes without a reconnect.
         socket.addEventListener("message", (e) => {
           if (typeof e.data !== "string") return;
-          const said = JSON.parse(e.data) as { input?: boolean; trip?: number };
+          const said = JSON.parse(e.data) as { input?: boolean; trip?: number; replaced?: boolean };
+          // Opened again on this device, in another tab: this one lets go rather than take the
+          // screen back, which had the two trade it every second.
+          if (said.replaced) {
+            stopped.current = true;
+            return live && setPhase({ is: "ended", why: "The screen is open in another tab." });
+          }
           if (said.input) setNote("");
           if (typeof said.trip === "number") setTrip(said.trip);
         });
