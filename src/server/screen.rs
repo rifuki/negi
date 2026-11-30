@@ -43,11 +43,18 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket) {
         return;
     };
     if hello.get("mode").and_then(Value::as_str) == Some("video") {
-        #[cfg(target_os = "macos")]
+        // Without the compositor's capture, a GPU encoder or the libraries for them, Linux
+        // says so before asking for a password that could not help.
+        #[cfg(target_os = "linux")]
+        if !tokio::task::spawn_blocking(crate::stream::capture::may_record).await.unwrap_or(false) {
+            refuse(&mut ws, json!({ "error": "this computer cannot stream its screen as video", "video": false })).await;
+            return;
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         return super::video::bridge(app, ws, device, token.unwrap_or_default(), &hello).await;
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
-            refuse(&mut ws, json!({ "error": "live video is only on macOS", "video": false })).await;
+            refuse(&mut ws, json!({ "error": "live video is only on macOS and Linux", "video": false })).await;
             return;
         }
     }

@@ -7,7 +7,7 @@ mod mac;
 mod screen;
 mod socket;
 mod upload;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod video;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -230,12 +230,12 @@ async fn upgrade(State(app): State<Arc<App>>, ws: WebSocketUpgrade) -> Response 
         .on_upgrade(move |socket| socket::session(app, socket))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 use video::verify as verify_screen;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 async fn verify_screen() -> Response {
-    refuse(StatusCode::NOT_FOUND, "live video is only on macOS")
+    refuse(StatusCode::NOT_FOUND, "live video is only on macOS and Linux")
 }
 
 #[cfg(test)]

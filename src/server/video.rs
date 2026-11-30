@@ -30,7 +30,7 @@ const QUEUE: usize = 4;
 /// Captures running at once. Each holds the hardware encoder; a pile of them stalls the next.
 const AT_ONCE: usize = 2;
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
-/// How long macOS may take to start a capture before the phone is told to use screen sharing.
+/// How long a capture may take to start before the phone is told to use screen sharing.
 const START_WITHIN: Duration = Duration::from_secs(5);
 
 /// How much longer than its quickest trip a picture may go unacknowledged before the link
@@ -127,11 +127,11 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
         refuse(&mut ws, json!({ "error": "negi may not record the screen (NEGI_NO_VIDEO)", "video": false })).await;
         return;
     }
-    // Over video a paired phone sees and drives the Mac, so it first proves the Mac's own
-    // password once, as screen sharing would have asked for it.
+    // Over video a paired phone sees and drives the computer, so it first proves the
+    // account's own password once, as screen sharing would have asked for it.
     if !device.screen {
         let account = login::account().unwrap_or_default();
-        refuse(&mut ws, json!({ "error": "the Mac's password is needed", "password": account })).await;
+        refuse(&mut ws, json!({ "error": "the computer's password is needed", "password": account })).await;
         return;
     }
     let width = hello.get("width").and_then(Value::as_u64).unwrap_or(1280).min(4096) as u32;
@@ -282,7 +282,7 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
             }
         }
     }
-    // Let go of anything still held, so the Mac is not left with a button or key down.
+    // Let go of anything still held, so the computer is not left with a button or key down.
     input.release();
     // Stopping waits on macOS; it does so off the server's own threads.
     tokio::task::spawn_blocking(move || {
@@ -324,7 +324,7 @@ impl Tries {
 }
 
 static TRIED: LazyLock<Tries> = LazyLock::new(Tries::default);
-/// One password check at a time, each one as slow as macOS makes a wrong one.
+/// One password check at a time, each one as slow as the system makes a wrong one.
 static CHECKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Deserialize)]
@@ -332,8 +332,8 @@ pub(super) struct Proof {
     password: String,
 }
 
-/// `POST /api/screen/verify`: the Mac's password, checked by macOS, lets the sending device
-/// use live video from now on. The password is not kept.
+/// `POST /api/screen/verify`: the account's password, checked by the system (PAM), lets the
+/// sending device use live video from now on. The password is not kept.
 pub(super) async fn verify(State(app): State<Arc<App>>, headers: HeaderMap, Json(proof): Json<Proof>) -> Response {
     let token = headers
         .get(header::AUTHORIZATION)
@@ -360,7 +360,7 @@ pub(super) async fn verify(State(app): State<Arc<App>>, headers: HeaderMap, Json
     if let Err(e) = app.store.allow_screen(&device.id) {
         return super::refuse(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string());
     }
-    app.store.audit(&device.id, "screen allowed by the Mac's password");
+    app.store.audit(&device.id, "screen allowed by the computer's password");
     Json(json!({ "ok": true })).into_response()
 }
 
