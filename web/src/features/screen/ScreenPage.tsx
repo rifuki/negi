@@ -132,6 +132,12 @@ export function ScreenPage() {
   // The picture alone across the whole display; Safari on an iPhone has no such thing.
   const screenBox = useRef<HTMLDivElement>(null);
   const canFill = typeof document !== "undefined" && document.fullscreenEnabled;
+  const [filling, setFilling] = useState(false);
+  useEffect(() => {
+    const changed = () => setFilling(!!screenBox.current && document.fullscreenElement === screenBox.current);
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, []);
   // The login just typed is to be kept once the host has accepted it.
   const keeping = useRef(false);
   const [remember, setRemember] = useState(true);
@@ -139,7 +145,8 @@ export function ScreenPage() {
   const [note, setNote] = useState("");
   // How the picture comes: negi's own live video, or Screen Sharing (VNC) when video is refused.
   const [via, setVia] = useState<"video" | "vnc" | null>(null);
-  // The server's middle round trip for a picture over the last five seconds, on video.
+  // The server's middle round trip for a picture over the last five seconds, on video; on
+  // VNC, which carries no such count, the time a tiny request takes there and back.
   const [trip, setTrip] = useState<number | null>(null);
   // Screen sharing for the next connection only, after video failed to start.
   const skipVideo = useRef(false);
@@ -247,6 +254,7 @@ export function ScreenPage() {
         if (keeping.current && remembered) void keep(remembered);
         keeping.current = false;
         setVia("vnc");
+        setTrip(null);
         setPhase({ is: "showing" });
       });
       rfb.addEventListener("securityfailure", () => {
@@ -322,6 +330,25 @@ export function ScreenPage() {
   // and zoom here, and nothing is sent.
   const pad = useRef<HTMLDivElement>(null);
   const pointer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (phase.is !== "showing" || via !== "vnc") return;
+    let live = true;
+    const ping = async () => {
+      const sent = performance.now();
+      try {
+        await fetch("/api/health", { cache: "no-store" });
+        if (live) setTrip(Math.round(performance.now() - sent));
+      } catch {
+        // A missed ping leaves the last number; the screen says itself when the link drops.
+      }
+    };
+    void ping();
+    const every = window.setInterval(() => void ping(), 3000);
+    return () => {
+      live = false;
+      clearInterval(every);
+    };
+  }, [phase.is, via]);
   // While a finger moves the pointer, and half a second after: the page's arrow leads the
   // picture then, and gives way to the real cursor in it at rest.
   useEffect(() => {
@@ -572,7 +599,7 @@ export function ScreenPage() {
           </Tip>
         )}
         {phase.is === "showing" && via && (
-          <Via via={via} trip={trip} className="hidden text-[11px] land:mt-auto land:flex land:flex-col land:gap-0.5" />
+          <Via via={via} trip={trip} compact className="hidden text-[11px] land:mt-auto land:flex land:flex-col land:gap-0.5" />
         )}
       </header>
       {note && (phase.is === "showing" || phase.is === "ended") && (
@@ -608,6 +635,9 @@ export function ScreenPage() {
             <span aria-hidden className={cn("mac-cursor block origin-top-right", native && "hidden", painted && "opacity-0 transition-opacity duration-300 group-data-moving/pointer:opacity-100 group-data-moving/pointer:duration-0")} style={{ backgroundImage: `url(${macCursor})`, scale: "max(calc(10 / 28 * var(--unzoom)), var(--scale))" }} />
           </div>
         </div>
+        {filling && phase.is === "showing" && via && (
+          <Via via={via} trip={trip} dark className="pointer-events-none absolute top-3 right-3 z-20 rounded-full bg-black/55 px-2.5 py-1 text-xs shadow-sm backdrop-blur-md" />
+        )}
         {/* What the fingers touch: the screen itself takes no touches, they are read here as a trackpad's. */}
         <div ref={pad} aria-label="Trackpad" className={cn("absolute inset-0 touch-none", mouse && showing && !captured && "cursor-pointer")} />
         {mouse && showing && (!captured || reminding) && (
@@ -763,12 +793,14 @@ export function ScreenPage() {
 }
 
 /** How the picture comes, as an icon and a number: live video with its round trip, or VNC. */
-function Via({ via, trip, className }: { via: "video" | "vnc"; trip: number | null; className?: string }) {
+// `compact`: the rail beside a phone on its side is one button wide; the icon says VNC there.
+function Via({ via, trip, dark, compact, className }: { via: "video" | "vnc"; trip: number | null; dark?: boolean; compact?: boolean; className?: string }) {
   const live = via === "video";
+  const ms = trip === null ? null : `${trip} ms`;
   return (
-    <p className={cn("flex items-center gap-1 font-semibold tabular-nums", live ? "text-mint" : "text-muted-foreground", className)} title={live ? "Live video" : "Screen Sharing (VNC)"}>
+    <p className={cn("flex items-center gap-1 font-semibold tabular-nums", live ? "text-mint" : dark ? "text-white/85" : "text-muted-foreground", className)} title={live ? "Live video" : "Screen Sharing (VNC)"}>
       {live ? <BroadcastIcon weight="bold" size={14} /> : <DesktopIcon weight="bold" size={14} />}
-      {live ? (trip === null ? "Live" : `${trip} ms`) : "VNC"}
+      {live ? (ms ?? "Live") : ms ? (compact ? ms : `VNC · ${ms}`) : "VNC"}
     </p>
   );
 }
