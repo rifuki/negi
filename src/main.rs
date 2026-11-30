@@ -14,6 +14,8 @@ use negi::store::{Device, Pairing, Store};
 use negi::tmux::mux;
 use negi::tmux::{Socket, Tmux};
 
+#[cfg(target_os = "linux")]
+mod check;
 mod term;
 use term::{Quiet, Spinner, copy, key};
 
@@ -132,6 +134,28 @@ enum Command {
     #[cfg(target_os = "macos")]
     #[command(hide = true)]
     Access,
+    /// Tries live video's parts here: what is available, a recording, the pointer and keys
+    #[cfg(target_os = "linux")]
+    #[command(hide = true)]
+    VideoCheck {
+        /// Record this long, through the server's own capture and encoder
+        #[arg(long, default_value_t = 0.0)]
+        seconds: f64,
+        #[arg(long, default_value_t = 1280)]
+        width: u32,
+        /// Write the recording here, as Annex B H.264
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Move the pointer to X,Y in the video's pixels
+        #[arg(long, value_name = "X,Y")]
+        pointer: Option<String>,
+        /// Type this text
+        #[arg(long = "type", value_name = "TEXT")]
+        text: Option<String>,
+        /// Press this key and let go only through the release that ends a session
+        #[arg(long, value_name = "KEY")]
+        stick: Option<char>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -222,6 +246,15 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
         #[cfg(target_os = "macos")]
         Command::CanControl { ask } => {
             return Ok(if negi::stream::input::allowed(ask) { ExitCode::SUCCESS } else { ExitCode::FAILURE });
+        }
+        #[cfg(target_os = "linux")]
+        Command::VideoCheck { seconds, width, out, pointer, text, stick } => {
+            let pointer = pointer.and_then(|p| {
+                let (x, y) = p.split_once(',')?;
+                Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+            });
+            let run = move || check::run(check::Check { seconds, width, out, pointer, text, stick });
+            tokio::task::spawn_blocking(run).await.map_err(|e| e.to_string())??;
         }
         #[cfg(target_os = "macos")]
         Command::Access => println!(
