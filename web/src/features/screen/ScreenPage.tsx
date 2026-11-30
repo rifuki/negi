@@ -1,7 +1,7 @@
 // The host's own screen, seen and worked with touch: live video from negi itself, or the
 // host's screen sharing (VNC) when video cannot be had.
 
-import { ArrowClockwiseIcon, BroadcastIcon, FilmStripIcon, SquaresFourIcon, DesktopIcon, PlugsConnectedIcon, PlugsIcon, CaretLeftIcon, EyeIcon, EyeSlashIcon, HandPointingIcon, HandsClappingIcon, LockSimpleIcon, UserIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, BroadcastIcon, CornersOutIcon, FilmStripIcon, SquaresFourIcon, DesktopIcon, PlugsConnectedIcon, PlugsIcon, CaretLeftIcon, EyeIcon, EyeSlashIcon, HandPointingIcon, HandsClappingIcon, LockSimpleIcon, UserIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -126,6 +126,12 @@ export function ScreenPage() {
   // The Mac's own cursor, once it has sent one; until then the drawn arrow stands in.
   const cursor = useRef<HTMLCanvasElement>(null);
   const [native, setNative] = useState(false);
+  // The computer draws its real cursor into the video (Linux): the page's arrow then shows
+  // only while a finger moves it, ahead of the picture, and the real one at rest.
+  const [painted, setPainted] = useState(false);
+  // The picture alone across the whole display; Safari on an iPhone has no such thing.
+  const screenBox = useRef<HTMLDivElement>(null);
+  const canFill = typeof document !== "undefined" && document.fullscreenEnabled;
   // The login just typed is to be kept once the host has accepted it.
   const keeping = useRef(false);
   const [remember, setRemember] = useState(true);
@@ -155,7 +161,7 @@ export function ScreenPage() {
       if (!live) return;
       const opened = (socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/screen`));
       opened.binaryType = "arraybuffer";
-      opened.onopen = () => opened.send(JSON.stringify(videoMode ? { token, mode: "video", width: VIDEO_WIDTH, acks: true } : { token, sealed: kept.get() }));
+      opened.onopen = () => opened.send(JSON.stringify(videoMode ? { token, mode: "video", width: VIDEO_WIDTH, acks: true, cursor: true } : { token, sealed: kept.get() }));
       // An error after the server has answered is the close that follows its answer.
       opened.onerror = () => live && !answered && setPhase({ is: "ended", why: "negi could not reach the screen." });
       connect(opened, RFB);
@@ -207,6 +213,7 @@ export function ScreenPage() {
             : "",
         );
         viewer.current = new VideoViewer(target, socket, answer.video, dropped);
+        setPainted(answer.cursor === true);
         setVia("video");
         setTrip(null);
         // The server says so the moment control is allowed; the note goes without a reconnect.
@@ -225,6 +232,7 @@ export function ScreenPage() {
         return live && setPhase({ is: "ended", why: off ? `Screen sharing is off. Turn it on in System Settings, General, Sharing${mac ? " on your Mac" : ""}.` : (answer.error ?? "Refused.") });
       }
       const rfb = new RFB(target, socket);
+      setPainted(false);
       rfb.scaleViewport = true;
       // Over a tailnet to a phone, a quick picture matters more than a fine one.
       rfb.qualityLevel = 3;
@@ -314,6 +322,30 @@ export function ScreenPage() {
   // and zoom here, and nothing is sent.
   const pad = useRef<HTMLDivElement>(null);
   const pointer = useRef<HTMLDivElement>(null);
+  // While a finger moves the pointer, and half a second after: the page's arrow leads the
+  // picture then, and gives way to the real cursor in it at rest.
+  useEffect(() => {
+    const [area, mark] = [pad.current, pointer.current];
+    if (!area || !mark) return;
+    let resting = 0;
+    const moving = () => {
+      clearTimeout(resting);
+      mark.dataset.moving = "";
+    };
+    const rest = () => {
+      clearTimeout(resting);
+      resting = window.setTimeout(() => delete mark.dataset.moving, 500);
+    };
+    area.addEventListener("touchmove", moving, { passive: true });
+    area.addEventListener("touchend", rest);
+    area.addEventListener("touchcancel", rest);
+    return () => {
+      clearTimeout(resting);
+      area.removeEventListener("touchmove", moving);
+      area.removeEventListener("touchend", rest);
+      area.removeEventListener("touchcancel", rest);
+    };
+  }, []);
   const touching = useRef(touch);
   // The mouse taken in by a click, until Esc gives it back.
   const [captured, setCaptured] = useState(false);
@@ -532,6 +564,13 @@ export function ScreenPage() {
             </Button>
           </Tip>
         )}
+        {phase.is === "showing" && canFill && (
+          <Tip label="Full screen" hint="Esc to leave" side="bottom">
+            <Button variant="soft" size="icon" aria-label="Full screen" onClick={() => void screenBox.current?.requestFullscreen().catch(() => {})}>
+              <CornersOutIcon weight="bold" size={20} />
+            </Button>
+          </Tip>
+        )}
         {phase.is === "showing" && via && (
           <Via via={via} trip={trip} className="hidden text-[11px] land:mt-auto land:flex land:flex-col land:gap-0.5" />
         )}
@@ -552,9 +591,9 @@ export function ScreenPage() {
           </span>
         </p>
       )}
-      <div className={cn("relative min-h-0 flex-1 overflow-hidden rounded-lg land:col-start-2 land:row-start-1", phase.is !== "showing" && "bg-term")}>
+      <div ref={screenBox} className={cn("relative min-h-0 flex-1 overflow-hidden rounded-lg land:col-start-2 land:row-start-1 [&:fullscreen]:rounded-none [&:fullscreen]:bg-black", phase.is !== "showing" && "bg-term")}>
         <div ref={stage} className="pointer-events-none absolute inset-0">
-          <div ref={pointer} hidden className="absolute top-0 left-0 z-10 size-0">
+          <div ref={pointer} hidden className="group/pointer absolute top-0 left-0 z-10 size-0">
             {/* Sized in the screen's own pixels, but never under 22 px, and kept that size while
                 zoomed; scaled about the hot spot, which stays on the point. */}
             <span aria-hidden className={cn("absolute top-0 left-0 block origin-top-left scale-(--unzoom)", !native && "hidden")}>
@@ -566,7 +605,7 @@ export function ScreenPage() {
             </span>
             {/* The owner's own arrow (Mousecape) until the Mac sends its cursor, and over video: sized
                 as a Mac cursor in the picture (28 of its pixels), zooming with it, never under 10 px. */}
-            <span aria-hidden className={cn("mac-cursor block origin-top-right", native && "hidden")} style={{ backgroundImage: `url(${macCursor})`, scale: "max(calc(10 / 28 * var(--unzoom)), var(--scale))" }} />
+            <span aria-hidden className={cn("mac-cursor block origin-top-right", native && "hidden", painted && "opacity-0 transition-opacity duration-300 group-data-moving/pointer:opacity-100 group-data-moving/pointer:duration-0")} style={{ backgroundImage: `url(${macCursor})`, scale: "max(calc(10 / 28 * var(--unzoom)), var(--scale))" }} />
           </div>
         </div>
         {/* What the fingers touch: the screen itself takes no touches, they are read here as a trackpad's. */}

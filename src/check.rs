@@ -48,7 +48,7 @@ pub fn run(check: Check) -> Result<(), String> {
     }
     let got: Arc<Mutex<Vec<(Instant, Encoded)>>> = Arc::default();
     let into = got.clone();
-    let capture = Capture::start(check.width, 3_000_000, move |e| into.lock().unwrap().push((Instant::now(), e)))?;
+    let capture = Capture::start(check.width, 3_000_000, false, move |e| into.lock().unwrap().push((Instant::now(), e)))?;
     let g = capture.geometry;
     println!("{}", serde_json::json!({ "width": g.width, "height": g.height }));
 

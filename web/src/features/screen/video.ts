@@ -9,6 +9,8 @@ export interface VideoAnswer {
   video?: { width: number; height: number } | false;
   /** Whether the Mac lets negi move the pointer and press keys. */
   input?: boolean;
+  /** Whether the computer draws its own cursor into the picture. */
+  cursor?: boolean;
   /** The account whose Mac password this device must give once before video. */
   password?: string;
 }

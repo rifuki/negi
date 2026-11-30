@@ -93,7 +93,8 @@ pub struct Capture {
 impl Capture {
     /// Starts capturing the main display `width` pixels wide (at most its own pixels).
     /// Fails when this process may not record the screen.
-    pub fn start(width: u32, bitrate: u32, sink: impl Fn(Encoded) + Send + Sync + 'static) -> Result<Self, String> {
+    /// `cursor`: the pointer drawn into the picture, as the screen shows it.
+    pub fn start(width: u32, bitrate: u32, cursor: bool, sink: impl Fn(Encoded) + Send + Sync + 'static) -> Result<Self, String> {
         let main = CGDisplay::main().id;
         let mut displays = content(false)?.displays();
         // A display plugged in or out since: look again.
@@ -141,7 +142,7 @@ impl Capture {
             .with_height(height)
             .with_pixel_format(PixelFormat::YCbCr_420v)
             .with_minimum_frame_interval(&CMTime::new(1, 30))
-            .with_shows_cursor(false)
+            .with_shows_cursor(cursor)
             .with_queue_depth(5);
         let mut stream = SCStream::new(&filter, &config).map_err(|e| e.to_string())?;
         let on_frame = shared.clone();

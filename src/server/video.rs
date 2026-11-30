@@ -175,7 +175,10 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
         refuse(&mut ws, json!({ "error": "the screen is already shown on two devices", "video": false })).await;
         return;
     };
-    let starting = tokio::task::spawn_blocking(move || Capture::start(width, BITRATE, sink));
+    // On Linux the picture carries the computer's real cursor, which the page asks for; on
+    // macOS the page draws the Mac's arrow itself, at once.
+    let cursor = cfg!(target_os = "linux") && hello.get("cursor").and_then(Value::as_bool).unwrap_or(false);
+    let starting = tokio::task::spawn_blocking(move || Capture::start(width, BITRATE, cursor, sink));
     let capture = match tokio::time::timeout(START_WITHIN, starting).await {
         Err(_) => {
             eprintln!("video {}: refused, the capture did not start in time", device.label);
@@ -200,7 +203,7 @@ pub(super) async fn bridge(app: Arc<App>, mut ws: WebSocket, device: Device, tok
     ASKED.call_once(|| ask = true);
     let mut control = tokio::task::spawn_blocking(move || input::may_control(ask)).await.unwrap_or(false);
     let g = capture.geometry;
-    let ok = json!({ "ok": true, "build": super::build(), "video": { "width": g.width, "height": g.height }, "input": control });
+    let ok = json!({ "ok": true, "build": super::build(), "video": { "width": g.width, "height": g.height }, "input": control, "cursor": cursor });
     if say(&mut ws, ok).await.is_err() {
         return;
     }

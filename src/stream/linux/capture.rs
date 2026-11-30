@@ -106,8 +106,9 @@ pub struct Capture {
 
 impl Capture {
     /// Starts capturing the output named in `NEGI_OUTPUT`, or the first, `width` pixels wide
-    /// (at most its own pixels). Fails when the compositor, the GPU or the libraries cannot.
-    pub fn start(width: u32, bitrate: u32, sink: impl Fn(Encoded) + Send + Sync + 'static) -> Result<Self, String> {
+    /// (at most its own pixels), with the pointer drawn in when `cursor`. Fails when the
+    /// compositor, the GPU or the libraries cannot.
+    pub fn start(width: u32, bitrate: u32, cursor: bool, sink: impl Fn(Encoded) + Send + Sync + 'static) -> Result<Self, String> {
         let shared = Arc::new(Shared {
             encoder: Mutex::new(None),
             started: Instant::now(),
@@ -122,7 +123,7 @@ impl Capture {
         let thread = std::thread::Builder::new()
             .name("negi-capture".into())
             .spawn(move || {
-                if let Err(why) = run(width, bitrate, sink, &running, &tx) {
+                if let Err(why) = run(width, bitrate, cursor, sink, &running, &tx) {
                     let _ = tx.send(Err(why.clone()));
                     eprintln!("video: capture ended: {why}");
                 }
@@ -412,6 +413,7 @@ fn pool(
 fn run(
     width: u32,
     bitrate: u32,
+    cursor: bool,
     sink: encode::Sink,
     shared: &Shared,
     started: &std::sync::mpsc::Sender<Result<Geometry, String>>,
@@ -432,8 +434,11 @@ fn run(
         .map(|(o, n, _)| (o.clone(), *n))
         .ok_or("no output to capture")?;
     let source = state.sources.as_ref().ok_or("the compositor cannot capture an output")?.create_source(&output, &qh, ());
-    // No cursor in the picture: the page draws its own at once rather than a round trip late.
-    let session = state.capture.as_ref().ok_or("the compositor cannot capture an output")?.create_session(&source, manager::Options::empty(), &qh, ());
+    // The compositor's own cursor in the picture: a game's cursor, a text beam, none while an
+    // app hides it. Hyprland's cursor sessions copy only cursors apps draw themselves, so the
+    // picture is the one place the theme's arrows show.
+    let options = if cursor { manager::Options::PaintCursors } else { manager::Options::empty() };
+    let session = state.capture.as_ref().ok_or("the compositor cannot capture an output")?.create_session(&source, options, &qh, ());
     wait_for(&mut queue, &mut state, Duration::from_secs(2), |s| s.rounds > 0 || s.stopped)?;
     if state.stopped {
         return Err("the compositor stopped the capture".into());
