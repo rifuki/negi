@@ -49,6 +49,8 @@ Modules, bottom up, each tested alone:
 | `server` | The routes, the page, pairing |
 | `server::guard` | Admission rules: host, tailnet login, origin |
 | `server::socket` | One device's WebSocket: what it may ask and how it is answered |
+| `stream` | The screen as live video and input: macOS, or `stream::linux` on Wayland |
+| `stream::linux::h264` | The SPS, PPS and slice headers negi writes for VA-API |
 
 The interface in `web/src`:
 
@@ -192,11 +194,13 @@ time, the result kept for a minute: down and up in Mbps, responsiveness, base ro
 `GET /api/screen` is a WebSocket to the host's screen, in one of two ways.
 
 Live video, when the first message is `{"token": ..., "mode": "video", "width": 1280}`.
-A device that has not yet proved the Mac's password gets
+A device that has not yet proved the computer's password gets
 `{"error": ..., "password": "<account>"}` instead; `POST /api/screen/verify` with
-`{"password"}` and the device's bearer key has macOS check it (PAM, `checkpw`, for the
-account negi runs as), marks the device, and keeps nothing. Five wrong tries lock that
-device out for five minutes.
+`{"password"}` and the device's bearer key has the system check it (PAM for the account negi
+runs as: `checkpw` on macOS; on Linux `system-auth`, or `login` where there is none), marks the
+device, and keeps nothing. Five wrong tries lock that device out for five minutes. On Linux the
+PAM stack's own rules apply as well: Arch's `pam_faillock` counts each wrong try against the
+account itself.
 negi captures the main display with ScreenCaptureKit at that width (at most the display's
 own pixels), encodes it with the hardware H.264 encoder (Main profile, real time, no frame
 reordering, low-latency rate control, 3 Mbit/s), without the cursor (the page draws its
@@ -226,11 +230,39 @@ CGEvent; `input` says whether macOS lets it (Accessibility). A process keeps the
 macOS gives it, so negi asks a new run of itself (`negi can-control`), and while the answer is
 no it asks again every two seconds and sends `{"input": true}` once it is yes.
 
+On Linux the same socket speaks the same way; the parts underneath differ. negi captures a
+Wayland output (the one named in `NEGI_OUTPUT`, else the first) with
+`ext-image-copy-capture-v1` from an `ext-output-image-capture-source-manager-v1` source,
+without the cursor, into three GBM buffers on the GPU the compositor names, XRGB8888, Y-tiled
+or else linear, never a modifier with more than one plane (Intel's compressed ones import
+without complaint and encode as noise). Each buffer is imported into VA-API once as a
+DRM PRIME surface, scaled on the GPU to the asked width as BT.709 limited range NV12, and
+encoded with the GPU's H.264 encoder (`VAEntrypointEncSlice`, Main or else Constrained
+Baseline): no B-frames, one reference picture, picture order from the frame number (type 2),
+variable rate under 3 Mbit/s (constant rate pads an empty change up to its rate), an IDR only
+first, after a drop or when asked. negi writes the SPS (with `max_num_reorder_frames` 0 and
+`max_dec_frame_buffering` 1 in its VUI), the PPS and each slice header itself, as packed
+headers. A copy is asked for 20 ms after the last arrived and comes once the screen has
+changed; one that arrives sooner than 33 ms after the last picture encoded waits for its turn,
+so at most 30 pictures a second. Input is a `zwlr_virtual_pointer_v1` on the captured output,
+moved in the video's pixels, and a `zwp_virtual_keyboard_v1` whose XKB keymap negi writes: each
+keysym the page sends gets a key of its own, and a new one uploads the keymap again. Modifiers
+go through the keyboard's `modifiers` request. When a video ends negi lets go of every key and
+button still down, and waits for the compositor to answer before the devices go, since a
+compositor need not release what a virtual device held. `libva.so.2`, `libva-drm.so.2`,
+`libgbm.so.1` and `libpam.so.0` are opened at run time, never linked, so negi starts and runs
+its terminals where they are missing; video then answers `{"video": false}` before any password
+is asked, and the page uses screen sharing. `NEGI_HIDE_LIBS` (comma separated sonames) makes
+named libraries count as missing, to try that path. `negi video-check` (hidden) prints what is
+available, records through the same capture and encoder to a file with its rates, and moves
+the pointer and types through the same input.
+
 `GET /api/screen/access` answers `{"supported", "record", "control", "sharing"}` for a paired
-device: whether negi may record the screen and post input (asked of a new run, `negi access`),
-and whether Screen Sharing answers on its port. `POST /api/screen/settings` with
+device: whether negi may record the screen and post input (asked of a new run, `negi access`;
+on Linux whether the compositor, the GPU and the libraries allow video, and whether the
+compositor takes virtual input), and whether screen sharing answers on its port. `POST /api/screen/settings` with
 `{"pane": "record" | "control" | "sharing" | "reveal"}` opens that page of System Settings on
-the Mac, or shows the negi binary in Finder to drag into a list; each is written to the audit log.
+the Mac (macOS only), or shows the negi binary in Finder to drag into a list; each is written to the audit log.
 The page's guide reads the first every two seconds while it is open. When it may not record the
 screen the answer is `{"error": ..., "video": false}`, and the page uses screen sharing.
 

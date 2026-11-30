@@ -41,7 +41,7 @@ the page over your tailnet; nothing goes through anyone else's server.
 brew install rifuki/tap/negi
 ```
 
-or `npm install -g @rifuki/negi`, or `cargo install negi`. Without Homebrew, `curl -fsSL https://raw.githubusercontent.com/rifuki/negi/main/scripts/install.sh | sh` copies the release binary to `~/.local/bin`. macOS 12.3 or later on Apple silicon, or Linux x86_64 for tmux alone (the screen is macOS only); elsewhere, `cargo install negi` builds it.
+or `npm install -g @rifuki/negi`, or `cargo install negi`. Without Homebrew, `curl -fsSL https://raw.githubusercontent.com/rifuki/negi/main/scripts/install.sh | sh` copies the release binary to `~/.local/bin`. macOS 12.3 or later on Apple silicon, or Linux x86_64 (the screen as live video needs a Wayland compositor with screen capture and VA-API, see below); elsewhere, `cargo install negi` builds it.
 
 ## Get started
 
@@ -67,6 +67,12 @@ list, the grant belongs to an older negi: remove it with − and add `~/.local/b
 The page notices within two seconds, without a reconnect. The screen page and the Mac's sheet
 both open a guide, Set up the screen, that shows each permission's state as it changes and
 opens the right page of System Settings on the Mac from the phone.
+
+On Linux the screen comes as live video too, on a Wayland compositor that offers
+`ext-image-copy-capture-v1`, virtual pointer and keyboard (Hyprland does) and a GPU with a
+VA-API H.264 encoder (Intel's `intel-media-driver`, for one). negi opens VA-API, GBM and PAM
+only when it needs them, so without them it runs as before and the screen falls back to VNC.
+Each phone gives the Linux account's password once, checked by PAM.
 
 ## Safe by default
 
