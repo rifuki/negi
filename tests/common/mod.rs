@@ -53,7 +53,7 @@ impl Scratch {
 
     /// A detached session running `program`, 80 by 24. Returns its first pane id.
     pub fn session(&self, name: &str, program: &str) -> String {
-        self.run(&[
+        let pane = self.run(&[
             "new-session",
             "-d",
             "-P",
@@ -66,7 +66,14 @@ impl Scratch {
             "-y",
             "24",
             program,
-        ])
+        ]);
+        // The pane is a forked tmux until its program starts; on a slow machine a test that
+        // read the tree at once found "tmux" where it expected the program.
+        let until = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < until && self.run(&["display-message", "-p", "-t", &pane, "#{pane_current_command}"]) == "tmux" {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        pane
     }
 
     pub async fn link(&self) -> Link {
