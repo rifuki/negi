@@ -4,7 +4,7 @@ pub mod awake;
 pub mod hub;
 pub mod server;
 pub mod store;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod stream;
 pub mod tmux;
 pub mod tailnet;
