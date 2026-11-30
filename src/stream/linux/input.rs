@@ -178,7 +178,7 @@ no_events!(
 
 struct Live {
     connection: Connection,
-    _queue: EventQueue<Found>,
+    queue: EventQueue<Found>,
     pointer: Option<(ZwlrVirtualPointerV1, u32)>,
     keyboard: Option<ZwpVirtualKeyboardV1>,
 }
@@ -202,7 +202,7 @@ impl Live {
         });
         let keyboard = found.keyboards.as_ref().map(|m| m.create_virtual_keyboard(&seat, &qh, ()));
         queue.roundtrip(&mut found).ok()?;
-        Some(Self { connection, _queue: queue, pointer, keyboard })
+        Some(Self { connection, queue, pointer, keyboard })
     }
 }
 
@@ -360,7 +360,10 @@ impl Input {
 impl Drop for Input {
     fn drop(&mut self) {
         self.release();
-        if let Some(live) = self.live.take() {
+        if let Some(mut live) = self.live.take() {
+            // Destroyed at once, a device lost the last events sent to it about a third of
+            // the time; once the compositor has answered, it has taken them.
+            let _ = live.queue.roundtrip(&mut Found::default());
             if let Some((pointer, _)) = live.pointer {
                 pointer.destroy();
             }
