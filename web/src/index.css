@@ -76,7 +76,7 @@
 
   /* Control heights: every button, key, chip and field is one of these. */
   --spacing-ctl-sm: 36px;
-  --spacing-ctl: 44px;
+  --spacing-ctl: var(--ctl);
   --spacing-ctl-lg: 52px;
 
   --ease-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
@@ -604,5 +604,18 @@
   ::view-transition-new(*) {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* The height of the main controls, read at run time (the theme above is inlined). A phone on
+   its side in a browser keeps its toolbars, so the rails get only the height that is left;
+   there the controls shrink to fit it (never under 32px) instead of running off the bottom.
+   Installed full screen there is room, and they stay 44px. */
+:root {
+  --ctl: 44px;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --ctl: clamp(32px, calc((100dvh - 24px) / 7), 44px);
   }
 }
