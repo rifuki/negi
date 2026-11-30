@@ -103,6 +103,10 @@ const PREFER = "negi.screen.via";
 export function ScreenPage() {
   const navigate = useNavigate();
   const mac = useApp((s) => s.os === "macos");
+  const macHost = useRef(mac);
+  useEffect(() => {
+    macHost.current = mac;
+  }, [mac]);
   const openSheet = useApp((s) => s.openSheet);
   const stage = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
@@ -337,12 +341,14 @@ export function ScreenPage() {
   useEffect(() => {
     if (!showing || !pad.current || !stage.current || !pointer.current) return;
     const trackpad = attach(pad.current, stage.current, pointer.current, () => viewer.current as unknown as Host | null, () => touching.current, () => gesturing.current, (way) => {
-      // The host's own shortcuts for these: Control with an arrow.
+      // The host's own shortcuts for these: Control with an arrow on a Mac (Spaces, Mission
+      // Control); Super, Control and an arrow elsewhere, where Control with an arrow moves by word.
       const rfb = viewer.current;
       if (!rfb) return;
-      rfb.sendKey(0xffe3, null, true);
+      const mods = macHost.current ? [0xffe3] : [0xffeb, 0xffe3];
+      for (const m of mods) rfb.sendKey(m, null, true);
       rfb.sendKey(SYM[way], null);
-      rfb.sendKey(0xffe3, null, false);
+      for (const m of [...mods].reverse()) rfb.sendKey(m, null, false);
     }, lockedChanged);
     return () => trackpad.detach();
   }, [showing, lockedChanged]);

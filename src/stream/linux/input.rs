@@ -68,60 +68,116 @@ fn modifier(keysym: u32) -> Option<u32> {
     })
 }
 
-const MODIFIER_MAP: [(u32, &str); 4] = [(1, "Shift"), (1 << 2, "Control"), (1 << 3, "Mod1"), (1 << 6, "Mod4")];
-
-/// A keymap negi writes itself: each keysym the page has sent gets a key of its own, so any
-/// character types whatever the layout, and a new keysym means a new keymap.
-pub struct Keymap {
-    keysyms: Vec<u32>,
+/// Where a keysym sits on a US keyboard: its evdev code, and whether it needs Shift.
+///
+/// The compositor matches its keybinds by key code read through its own layout, not through
+/// the keymap a virtual keyboard uploads; a keymap of made-up codes typed fine but turned
+/// Super+2 into Super+8. Real evdev codes keep binds and typing in agreement.
+fn us_key(keysym: u32) -> Option<(u32, bool)> {
+    const ROW: [(u8, u8, u32); 47] = [
+        (b'`', b'~', 41), (b'1', b'!', 2), (b'2', b'@', 3), (b'3', b'#', 4), (b'4', b'$', 5),
+        (b'5', b'%', 6), (b'6', b'^', 7), (b'7', b'&', 8), (b'8', b'*', 9), (b'9', b'(', 10),
+        (b'0', b')', 11), (b'-', b'_', 12), (b'=', b'+', 13), (b'q', b'Q', 16), (b'w', b'W', 17),
+        (b'e', b'E', 18), (b'r', b'R', 19), (b't', b'T', 20), (b'y', b'Y', 21), (b'u', b'U', 22),
+        (b'i', b'I', 23), (b'o', b'O', 24), (b'p', b'P', 25), (b'[', b'{', 26), (b']', b'}', 27),
+        (b'a', b'A', 30), (b's', b'S', 31), (b'd', b'D', 32), (b'f', b'F', 33), (b'g', b'G', 34),
+        (b'h', b'H', 35), (b'j', b'J', 36), (b'k', b'K', 37), (b'l', b'L', 38), (b';', b':', 39),
+        (b'\'', b'"', 40), (b'\\', b'|', 43), (b'z', b'Z', 44), (b'x', b'X', 45), (b'c', b'C', 46),
+        (b'v', b'V', 47), (b'b', b'B', 48), (b'n', b'N', 49), (b'm', b'M', 50), (b',', b'<', 51),
+        (b'.', b'>', 52), (b'/', b'?', 53),
+    ];
+    if keysym == 0x20 {
+        return Some((57, false));
+    }
+    if let Ok(c) = u8::try_from(keysym) {
+        for (plain, shifted, code) in ROW {
+            if c == plain {
+                return Some((code, false));
+            }
+            if c == shifted {
+                return Some((code, true));
+            }
+        }
+    }
+    let code = match keysym {
+        0xff08 => 14,              // BackSpace
+        0xff09 => 15,              // Tab
+        0xff0d => 28,              // Return
+        0xff1b => 1,               // Escape
+        0xff13 => 119,             // Pause
+        0xff50 => 102,             // Home
+        0xff51 => 105,             // Left
+        0xff52 => 103,             // Up
+        0xff53 => 106,             // Right
+        0xff54 => 108,             // Down
+        0xff55 => 104,             // Prior
+        0xff56 => 109,             // Next
+        0xff57 => 107,             // End
+        0xff61 => 99,              // Print
+        0xff63 => 110,             // Insert
+        0xff67 => 127,             // Menu
+        0xffff => 111,             // Delete
+        0xffe1 => 42,              // Shift_L
+        0xffe2 => 54,              // Shift_R
+        0xffe3 => 29,              // Control_L
+        0xffe4 => 97,              // Control_R
+        0xffe5 => 58,              // Caps_Lock
+        0xffe7 | 0xffeb => 125,    // Meta_L taken as Super_L, as a Mac's Command is
+        0xffe8 | 0xffec => 126,    // Meta_R, Super_R
+        0xffe9 => 56,              // Alt_L
+        0xffea => 100,             // Alt_R
+        0xffbe..=0xffc7 => 59 + (keysym - 0xffbe), // F1 to F10
+        0xffc8 => 87,              // F11
+        0xffc9 => 88,              // F12
+        _ => return None,
+    };
+    Some((code, false))
 }
 
-/// Evdev codes stay below what X clients (through Xwayland) can address.
-const MOST_KEYS: usize = 240;
+/// Keys with no meaning on a US keyboard, lent to the characters it has no key for. Named
+/// keys such as F13 do not work: terminals read their code as a function key and send an
+/// escape sequence instead of the character. These carry no symbol in pc+us+inet and stay
+/// under keycode 255, where X clients (through Xwayland) can still address them.
+const SPARE: [(u32, &str); 10] = [
+    (112, "I120"), (141, "I149"), (160, "I168"), (175, "I183"), (176, "I184"),
+    (222, "I230"), (227, "I235"), (228, "I236"), (229, "I237"), (230, "I238"),
+];
+
+/// A US keymap from the system's XKB data, with the spare keys carrying whatever characters
+/// the page sent that a US keyboard lacks (é, あ); a new such character means a new keymap.
+pub struct Keymap {
+    /// The keysym each spare key carries, in `SPARE` order.
+    lent: Vec<u32>,
+}
 
 impl Keymap {
     pub fn new() -> Self {
-        Self { keysyms: vec![0xffe1, 0xffe3, 0xffe9, 0xffeb, 0xff0d, 0xff08, 0xff09, 0xff1b] }
+        Self { lent: Vec::new() }
     }
 
-    /// The evdev code for `keysym`, and whether the keymap grew to give it one.
-    pub fn code(&mut self, keysym: u32) -> (u32, bool) {
-        let keysym = match keysym {
-            0xffe7 | 0xffe8 => 0xffeb,
-            k => k,
-        };
-        if let Some(i) = self.keysyms.iter().position(|&k| k == keysym) {
-            return (i as u32 + 1, false);
+    /// The evdev code for `keysym`, whether it needs Shift, and whether the keymap changed.
+    pub fn code(&mut self, keysym: u32) -> (u32, bool, bool) {
+        if let Some((code, shift)) = us_key(keysym) {
+            return (code, shift, false);
         }
-        if self.keysyms.len() >= MOST_KEYS {
-            self.keysyms.truncate(Self::new().keysyms.len());
+        if let Some(i) = self.lent.iter().position(|&k| k == keysym) {
+            return (SPARE[i].0, false, false);
         }
-        self.keysyms.push(keysym);
-        (self.keysyms.len() as u32, true)
+        // All lent out: the oldest character gives its key back.
+        if self.lent.len() == SPARE.len() {
+            self.lent.remove(0);
+        }
+        self.lent.push(keysym);
+        (SPARE[self.lent.len() - 1].0, false, true)
     }
 
-    /// The keymap in XKB's text form. Key `<Kn>` is XKB keycode n + 8, evdev code n.
+    /// The keymap in XKB's text form, compiled by the compositor from its own XKB data.
     pub fn text(&self) -> String {
-        let mut t = String::from("xkb_keymap {\nxkb_keycodes \"negi\" {\nminimum = 8;\n");
-        t += &format!("maximum = {};\n", self.keysyms.len() + 8);
-        for i in 1..=self.keysyms.len() {
-            t += &format!("<K{i}> = {};\n", i + 8);
-        }
-        t += "};\nxkb_types \"negi\" { include \"complete\" };\nxkb_compatibility \"negi\" { include \"complete\" };\nxkb_symbols \"negi\" {\n";
-        for (i, keysym) in self.keysyms.iter().enumerate() {
-            t += &format!("key <K{}> {{[ {keysym:#x} ]}};\n", i + 1);
-        }
-        for (bit, name) in MODIFIER_MAP {
-            let keys: Vec<String> = self
-                .keysyms
-                .iter()
-                .enumerate()
-                .filter(|(_, k)| modifier(**k) == Some(bit))
-                .map(|(i, _)| format!("<K{}>", i + 1))
-                .collect();
-            if !keys.is_empty() {
-                t += &format!("modifier_map {name} {{ {} }};\n", keys.join(", "));
-            }
+        let mut t = String::from(
+            "xkb_keymap {\nxkb_keycodes { include \"evdev+aliases(qwerty)\" };\nxkb_types { include \"complete\" };\nxkb_compat { include \"complete\" };\nxkb_symbols {\ninclude \"pc+us+inet(evdev)\"\n",
+        );
+        for (keysym, (_, name)) in self.lent.iter().zip(SPARE) {
+            t += &format!("key <{name}> {{[ {keysym:#x} ]}};\n");
         }
         t += "};\n};\n";
         t
@@ -309,28 +365,33 @@ impl Input {
         if self.live.as_ref().and_then(|l| l.keyboard.as_ref()).is_none() {
             return;
         }
-        let (code, grew) = self.keymap.code(keysym);
-        if grew || !self.uploaded {
+        let (code, shift, changed) = self.keymap.code(keysym);
+        if changed || !self.uploaded {
             self.upload();
         }
-        let time = self.time();
-        let Some(keyboard) = self.live.as_ref().and_then(|l| l.keyboard.as_ref()) else { return };
-        keyboard.key(time, code, u32::from(down));
-        if down && !self.held.contains(&code) {
-            self.held.push(code);
-        } else if !down {
-            self.held.retain(|&c| c != code);
-        }
-        // The compositor takes the modifiers from this, not from the keys.
         if modifier(keysym).is_some() {
             self.modifiers.retain(|&k| k != keysym);
             if down {
                 self.modifiers.push(keysym);
             }
-            let mask = self.mask_of_modifiers();
-            if let Some(keyboard) = self.live.as_ref().and_then(|l| l.keyboard.as_ref()) {
-                keyboard.modifiers(mask, 0, 0, 0);
-            }
+        }
+        // A character that needs Shift on a US keyboard ('A', '!') gets it for its own press
+        // when the page did not hold Shift; the compositor reads modifiers from this, not keys.
+        let mut mask = self.mask_of_modifiers();
+        if shift && down {
+            mask |= 1;
+        }
+        let time = self.time();
+        let Some(keyboard) = self.live.as_ref().and_then(|l| l.keyboard.as_ref()) else { return };
+        keyboard.modifiers(mask, 0, 0, 0);
+        keyboard.key(time, code, u32::from(down));
+        if shift && down {
+            keyboard.modifiers(self.mask_of_modifiers(), 0, 0, 0);
+        }
+        if down && !self.held.contains(&code) {
+            self.held.push(code);
+        } else if !down {
+            self.held.retain(|&c| c != code);
         }
         self.flush();
     }
@@ -398,32 +459,48 @@ mod tests {
     }
 
     #[test]
-    fn each_keysym_gets_its_own_key() {
+    fn us_keys_use_their_evdev_codes() {
+        assert_eq!(us_key(u32::from(b'2')), Some((3, false)), "the digit 2 is KEY_2, so Super+2 stays Super+2");
+        assert_eq!(us_key(u32::from(b'@')), Some((3, true)));
+        assert_eq!(us_key(u32::from(b'a')), Some((30, false)));
+        assert_eq!(us_key(u32::from(b'A')), Some((30, true)));
+        assert_eq!(us_key(0x20), Some((57, false)));
+        assert_eq!(us_key(0xff51), Some((105, false)), "Left");
+        assert_eq!(us_key(0xff53), Some((106, false)), "Right");
+        assert_eq!(us_key(0xff61), Some((99, false)), "Print");
+        assert_eq!(us_key(0xffeb), Some((125, false)), "Super_L");
+        assert_eq!(us_key(0xffe7), us_key(0xffeb), "Meta is Super");
+        assert_eq!(us_key(0xffbe), Some((59, false)), "F1");
+        assert_eq!(us_key(0xffc9), Some((88, false)), "F12");
+        assert_eq!(us_key(0x0100_00e9), None, "é is not on a US keyboard");
+    }
+
+    #[test]
+    fn characters_off_the_layout_borrow_spare_keys() {
         let mut keymap = Keymap::new();
-        let seeded = keymap.keysyms.len() as u32;
-        assert_eq!(keymap.code(0xffe1), (1, false), "Shift is there from the start");
-        assert_eq!(keymap.code(0x61), (seeded + 1, true));
-        assert_eq!(keymap.code(0x61), (seeded + 1, false));
-        assert_eq!(keymap.code(0x0100_3042), (seeded + 2, true));
-        assert_eq!(keymap.code(0xffe7), keymap.code(0xffeb), "Meta is Super");
+        assert_eq!(keymap.code(u32::from(b'x')), (45, false, false), "on the layout: no new keymap");
+        assert_eq!(keymap.code(0x0100_00e9), (112, false, true));
+        assert_eq!(keymap.code(0x0100_00e9), (112, false, false));
+        assert_eq!(keymap.code(0x0100_3042), (141, false, true));
         let text = keymap.text();
-        assert!(text.contains(&format!("maximum = {};", seeded + 2 + 8)));
-        assert!(text.contains(&format!("<K{}> = {};", seeded + 1, seeded + 9)));
-        assert!(text.contains(&format!("key <K{}> {{[ 0x61 ]}};", seeded + 1)));
-        assert!(text.contains(&format!("key <K{}> {{[ 0x1003042 ]}};", seeded + 2)));
-        assert!(text.contains("modifier_map Shift { <K1> };"));
-        assert!(text.contains("modifier_map Mod4 { <K4> };"));
+        assert!(text.contains("include \"evdev+aliases(qwerty)\""));
+        assert!(text.contains("include \"pc+us+inet(evdev)\""));
+        assert!(text.contains("key <I120> {[ 0x10000e9 ]};"));
+        assert!(text.contains("key <I149> {[ 0x1003042 ]};"));
         assert_eq!(text.matches('{').count(), text.matches('}').count());
     }
 
     #[test]
-    fn a_full_keymap_starts_over() {
+    fn a_full_set_of_spare_keys_lends_the_oldest_again() {
         let mut keymap = Keymap::new();
-        for k in 0..(MOST_KEYS as u32) {
+        for k in 0..SPARE.len() as u32 {
             keymap.code(0x0100_0100 + k);
         }
-        assert!(keymap.keysyms.len() <= MOST_KEYS);
-        assert_eq!(keymap.code(0xffe1), (1, false), "the modifiers stay where they were");
+        let (code, _, changed) = keymap.code(0x0100_0200);
+        assert!(changed);
+        assert_eq!(keymap.lent.len(), SPARE.len());
+        assert!(SPARE.iter().any(|(c, _)| *c == code));
+        assert!(!keymap.lent.contains(&0x0100_0100), "the oldest went");
     }
 
     #[test]
