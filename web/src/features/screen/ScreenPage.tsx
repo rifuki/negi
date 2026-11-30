@@ -190,7 +190,9 @@ export function ScreenPage() {
         retries.current = 0;
         setNote(
           answer.input === false
-            ? "Accessibility is off, so you can only look."
+            ? mac
+              ? "Accessibility is off, so you can only look."
+              : "Control is not available, so you can only look."
             : "",
         );
         viewer.current = new VideoViewer(target, socket, answer.video, dropped);
@@ -427,7 +429,7 @@ export function ScreenPage() {
     for (const char of value.replace("\u200b", "")) key(char === "\n" ? SYM.enter : symOf(char));
   };
 
-  // Live video: the Mac checks its own password, and lets this phone in from then on.
+  // Live video: the computer checks its own password, and lets this phone in from then on.
   const [proving, setProving] = useState(false);
   const prove = async (account: string, password: string) => {
     setProving(true);
@@ -539,9 +541,9 @@ export function ScreenPage() {
         {mouse && showing && (!captured || reminding) && (
           <p role="status" className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-popover/90 px-2.5 py-1 text-xs text-popover-foreground shadow-sm">
             {captured ? (
-              <>Your mouse is the Mac's. <kbd className="font-mono">Esc</kbd> to let go</>
+              <>Your mouse is the {mac ? "Mac" : "computer"}'s. <kbd className="font-mono">Esc</kbd> to let go</>
             ) : (
-              "Click the screen to use your mouse on the Mac"
+              `Click the screen to use your mouse on the ${mac ? "Mac" : "computer"}`
             )}
           </p>
         )}
@@ -596,7 +598,7 @@ export function ScreenPage() {
                   {phase.problem ?? (phase.account !== undefined ? "Wrong password" : "Wrong name or password")}
                 </p>
               ) : phase.account !== undefined ? (
-                <p className="text-sm text-balance text-muted-foreground">The password of {phase.account || "your account"}, once for this phone. It is checked by the Mac and not kept.</p>
+                <p className="text-sm text-balance text-muted-foreground">The password of {phase.account || "your account"}, once for this phone. It is checked by the {mac ? "Mac" : "computer"} and not kept.</p>
               ) : (
                 <p className="text-sm text-muted-foreground">{mac ? "Your Mac login. Forgotten on reload." : "Its own login. Forgotten on reload."}</p>
               )}
