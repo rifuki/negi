@@ -884,7 +884,7 @@ dependencies = [
 
 [[package]]
 name = "negi"
-version = "0.2.37"
+version = "0.2.38"
 dependencies = [
  "axum",
  "chacha20poly1305",

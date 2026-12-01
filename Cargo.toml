@@ -1,6 +1,6 @@
 [package]
 name = "negi"
-version = "0.2.37"
+version = "0.2.38"
 edition = "2024"
 description = "tmux on your phone, over one control-mode connection per session."
 license = "MIT"
