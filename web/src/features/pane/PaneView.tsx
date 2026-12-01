@@ -68,7 +68,8 @@ export function PaneView({ pane }: { pane: string }) {
     const next = session && previewPane(session, last);
     const window = next && session.windows.find((w) => w.panes.includes(next));
     if (next && window) {
-      toast("Closed", { description: `Now in ${window.index} ${window.name}`, icon: <ToastIcon icon={XIcon} /> });
+      // One id, so closing several windows in a row updates one toast rather than stacking them.
+      toast("Closed", { id: "pane-closed", description: `Now in ${window.index} ${window.name}`, icon: <ToastIcon icon={XIcon} /> });
       void navigate({ to: "/pane/$pane", params: { pane: paneParam(next.id) }, replace: true, viewTransition: true });
     } else {
       toast(`${was.name} ended`, { description: "Its last window was closed", icon: <ToastIcon icon={StackIcon} /> });
