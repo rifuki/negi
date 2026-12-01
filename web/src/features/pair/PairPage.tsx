@@ -1,4 +1,4 @@
-import { CheckIcon, CircleNotchIcon, CopyIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CheckIcon, CircleNotchIcon, CopyIcon, QrCodeIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Mark } from "@/components/Mark";
 import { ThemeToggle } from "@/components/Toggles";
@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePair } from "@/connection/api";
 import { Peek } from "@/features/sessions/Peek";
-import { useApp } from "@/lib/store";
+import { ScanSheet } from "@/features/pair/ScanSheet";
+import { canScan, plainCode } from "@/features/pair/scan";
+import { hostName, useApp } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const LENGTH = 8;
@@ -21,13 +23,24 @@ function deviceName(): string {
   return [app, device].filter(Boolean).join(" on ") || "This browser";
 }
 
+/** A code that came in the link a QR opened, taken out of the address at once so that it stays
+ * in no history entry. Read before the page renders, once. */
+function linkedCode(): string {
+  const code = plainCode(decodeURIComponent(location.hash.slice(1)));
+  if (location.hash) history.replaceState(history.state, "", location.pathname);
+  return code ?? "";
+}
+
 /** Only the letters and digits a code can hold, in capitals. */
 const clean = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, LENGTH);
 
 export function PairPage() {
   const pair = usePair();
   const notice = useApp((s) => s.notice);
-  const [code, setCode] = useState("");
+  const host = useApp((s) => hostName(s.os));
+  const [linked] = useState(linkedCode);
+  const [code, setCode] = useState(linked);
+  const [scanning, setScanning] = useState(false);
   const [label, setLabel] = useState(deviceName);
   const [copied, setCopied] = useState(false);
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
@@ -45,8 +58,9 @@ export function PairPage() {
     pair.mutate({ code: `${value.slice(0, 4)}-${value.slice(4)}`, label: label.trim() });
   };
   // A full code goes at once, as a one-time code does; a refused one is not sent again unchanged.
+  // Not one from a scanned link: a QR could be anyone's, so the person says Pair to this host.
   useEffect(() => {
-    if (code.length === LENGTH && code !== sent.current) submit(code);
+    if (code.length === LENGTH && code !== sent.current && code !== linked) submit(code);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);
 
@@ -90,7 +104,7 @@ export function PairPage() {
               <ThemeToggle />
             </span>
           </div>
-          <h1 className="mt-6 max-w-[62%] text-[30px] leading-[1.08] font-semibold text-balance md:mt-10 md:text-[40px]">Your Mac, in your pocket</h1>
+          <h1 className="mt-6 max-w-[62%] text-[30px] leading-[1.08] font-semibold text-balance md:mt-10 md:text-[40px]">{host === "your Mac" ? "Your Mac" : "Your computer"}, in your pocket</h1>
           <p className="mt-2 max-w-[55%] text-[15px] font-medium opacity-80">Terminals and the screen, from this phone.</p>
           <Peek className="absolute -right-5 bottom-0 w-[50%] max-w-[230px] translate-y-[6%] md:w-[62%] md:max-w-[300px]" />
         </section>
@@ -98,7 +112,7 @@ export function PairPage() {
         <section className="flex flex-col gap-5 rounded-xl bg-card p-5 md:justify-center md:p-7">
           <h2 className="text-2xl font-semibold">Pair this device</h2>
 
-          <Step n={1} title="On your Mac, run">
+          <Step n={1} title={`On ${host}, run`}>
             <div className="flex items-center gap-2">
               <code className="flex h-ctl flex-1 items-center rounded-sm bg-soft px-4 font-mono text-[15px] font-bold">
                 <span className="mr-2 text-muted-foreground select-none">$</span>negi pair
@@ -119,7 +133,7 @@ export function PairPage() {
             </div>
           </Step>
 
-          <Step n={2} title="Type the code it shows">
+          <Step n={2} title={canScan() ? "Type the code it shows, or scan its QR" : "Type the code it shows"}>
             <div role="group" aria-label="Pairing code" className="flex items-center justify-between gap-1.5" onClick={() => focus(Math.min(code.length, LENGTH - 1))}>
               {Array.from({ length: LENGTH }, (_, i) => (
                 <div key={i} className="contents">
@@ -152,6 +166,18 @@ export function PairPage() {
                 </div>
               ))}
             </div>
+            {canScan() && (
+              <Button variant="soft" className="w-full" onClick={() => setScanning(true)}>
+                <QrCodeIcon weight="bold" size={18} />
+                Scan the QR
+              </Button>
+            )}
+            {linked && code === linked && !problem && !pair.isPending && (
+              <p className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+                <QrCodeIcon weight="bold" size={16} />
+                From a QR. Pair only if it came from your own negi at {location.hostname}.
+              </p>
+            )}
             {problem && (
               <p role="alert" className="flex items-center gap-1.5 text-sm font-medium text-destructive">
                 <WarningCircleIcon weight="fill" size={16} />
@@ -171,6 +197,15 @@ export function PairPage() {
           </Button>
         </section>
       </div>
+      {scanning && (
+        <ScanSheet
+          close={() => setScanning(false)}
+          found={(next) => {
+            setScanning(false);
+            edit(next);
+          }}
+        />
+      )}
     </main>
   );
 }

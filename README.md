@@ -41,7 +41,7 @@ the page over your tailnet; nothing goes through anyone else's server.
 brew install rifuki/tap/negi
 ```
 
-or `npm install -g @rifuki/negi`, or `cargo install negi`. Without Homebrew, `curl -fsSL https://raw.githubusercontent.com/rifuki/negi/main/scripts/install.sh | sh` copies the release binary to `~/.local/bin`. macOS 12.3 or later on Apple silicon, or Linux x86_64 (the screen as live video needs a Wayland compositor with screen capture and VA-API, see below); elsewhere, `cargo install negi` builds it.
+or `npm install -g @rifuki/negi`, or `cargo install negi`. Without Homebrew, `curl -fsSL https://raw.githubusercontent.com/rifuki/negi/main/scripts/install.sh | sh` copies the release binary to `~/.local/bin`, and `negi update` later installs each new release over it and restarts the negi service (a Homebrew, npm or cargo install says to update through those instead). macOS 12.3 or later on Apple silicon, or Linux x86_64 (the screen as live video needs a Wayland compositor with screen capture and VA-API, see below); elsewhere, `cargo install negi` builds it.
 
 ## Get started
 
@@ -50,8 +50,12 @@ With [Tailscale](https://tailscale.com) signed in on the Mac and on the phone:
 ```sh
 negi serve      # keep it running; brew services start negi does it at login
 negi tailnet    # serves it on your tailnet and prints its https address
-negi pair       # open that address on the phone and type the code it shows
+negi pair       # scan its QR with the phone's camera, or open the address and type the code
 ```
+
+The QR opens the pair page with the code filled in, and the page still waits for Pair, since a
+QR could come from anyone's terminal. A scan from the camera opens the browser, which keeps its
+own sign-in apart from a Home Screen app; in the installed app, Scan the QR on its pair page.
 
 On the phone, Share, Add to Home Screen (or Install app on Android) opens negi full screen
 like an app, and it still opens when the Mac is out of reach.

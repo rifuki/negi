@@ -3,7 +3,7 @@
 // into store updates, owns the live screens, and decides which panes the server sends.
 
 import { copied, typed } from "@/lib/clipboard";
-import { useApp } from "@/lib/store";
+import { hostName, useApp } from "@/lib/store";
 import { type RowsMessage, Screen, type ScreenMessage } from "@/tmux/screen";
 import type { Session } from "@/tmux/tree";
 
@@ -45,7 +45,7 @@ export function onScreen(pane: string, listener: (whole: boolean) => void): () =
 /** Sends a request the server acknowledges. Rejects with the server's reason. */
 export function request(message: object): Promise<Ack> {
   return new Promise((resolve, reject) => {
-    if (!sendNow) return reject(new Error("Not connected to your Mac"));
+    if (!sendNow) return reject(new Error(`Not connected to ${hostName(useApp.getState().os)}`));
     const id = nextId++;
     const timeout = setTimeout(() => {
       waiting.delete(id);

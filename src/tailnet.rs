@@ -116,6 +116,31 @@ fn parse_serving(config: &Value, name: &str, port: u16) -> Serving {
     found
 }
 
+/// Where a phone reaches negi on this port: `https://<name>`, with the port when it is not
+/// 443. This machine's own name comes first, then any other name still proxied here.
+pub async fn address(me: &Me, port: u16) -> Option<String> {
+    let config: Value = serde_json::from_str(&tailscale(&["serve", "status", "--json"]).await.ok()?).ok()?;
+    parse_address(&config, &me.name, port)
+}
+
+fn parse_address(config: &Value, name: &str, port: u16) -> Option<String> {
+    let ours = format!("http://127.0.0.1:{port}");
+    let mut found = Vec::new();
+    for (host, site) in config["Web"].as_object().into_iter().flatten() {
+        if !site["Handlers"].as_object().into_iter().flatten().any(|(_, h)| h["Proxy"].as_str() == Some(ours.as_str())) {
+            continue;
+        }
+        let (host_name, host_port) = host.rsplit_once(':').unwrap_or((host.as_str(), "443"));
+        let url = match host_port {
+            "443" => format!("https://{host_name}"),
+            other => format!("https://{host_name}:{other}"),
+        };
+        found.push((host_name != name, url));
+    }
+    found.sort();
+    found.into_iter().next().map(|(_, url)| url)
+}
+
 /// Waits until this Mac is on another tailnet, or signed in or out, and puts negi on the new
 /// one. A change must be read twice in a row, so one slow `tailscale status` drops no phone.
 pub async fn follow(start: Option<Me>, port: u16) -> Option<Me> {
@@ -180,6 +205,20 @@ mod tests {
         let side = json!({ "Web": { "new.example.ts.net:9444": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:8790" } } } } });
         assert_eq!(parse_serving(&side, "new.example.ts.net", 8792), Serving { here: false, stale: vec![], others: true, taken_by: vec![] });
         assert_eq!(parse_serving(&Value::Null, "new.example.ts.net", 8792), Serving::default());
+    }
+
+    #[test]
+    fn the_address_is_the_name_proxied_to_this_port_with_its_port_unless_443() {
+        let rule = |host: &str, port: u16| json!({ "Web": { host: { "Handlers": { "/": { "Proxy": format!("http://127.0.0.1:{port}") } } } } });
+        assert_eq!(parse_address(&rule("box.example.ts.net:443", 3939), "box.example.ts.net", 3939).as_deref(), Some("https://box.example.ts.net"));
+        assert_eq!(parse_address(&rule("box.example.ts.net:8443", 3949), "box.example.ts.net", 3949).as_deref(), Some("https://box.example.ts.net:8443"));
+        assert_eq!(parse_address(&rule("box.example.ts.net:443", 3000), "box.example.ts.net", 3939), None);
+        let both = json!({ "Web": {
+            "aaa-old.example.ts.net:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:3939" } } },
+            "box.example.ts.net:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:3939" } } },
+        } });
+        assert_eq!(parse_address(&both, "box.example.ts.net", 3939).as_deref(), Some("https://box.example.ts.net"));
+        assert_eq!(parse_address(&Value::Null, "box.example.ts.net", 3939), None);
     }
 
     #[test]

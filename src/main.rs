@@ -16,6 +16,8 @@ use negi::tmux::{Socket, Tmux};
 
 #[cfg(target_os = "linux")]
 mod check;
+mod qr;
+mod update;
 mod term;
 use term::{Quiet, Spinner, copy, key};
 
@@ -81,6 +83,19 @@ enum Command {
         /// Print the code and return at once; it stays valid for 10 minutes
         #[arg(long)]
         no_wait: bool,
+        /// Show the code only, without a QR to scan
+        #[arg(long)]
+        no_qr: bool,
+        /// The port `negi serve` listens on, to find the address a phone opens
+        #[arg(long, env = "NEGI_PORT", default_value_t = 3939)]
+        port: u16,
+    },
+    /// Install the newest release over this one and restart the server on it
+    #[command(display_order = 5)]
+    Update {
+        /// Only say whether a newer release is out
+        #[arg(long)]
+        check: bool,
     },
     /// List paired devices
     #[command(display_order = 4)]
@@ -219,7 +234,8 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
             serve(socket, port, Config { hosts, trusted_users }, watch).await?;
         }
         Command::Tailnet { port, off } => return tailnet(port, off).await,
-        Command::Pair { no_wait } => return pair(no_wait).await,
+        Command::Pair { no_wait, no_qr, port } => return pair(no_wait, no_qr, port).await,
+        Command::Update { check } => return update_negi(check).await,
         Command::Devices => devices()?,
         Command::Revoke { device, yes } => return revoke(device, yes),
         Command::Ls => ls(socket).await?,
@@ -267,7 +283,7 @@ async fn run(cli: Cli) -> Result<ExitCode, String> {
 
 /// Shows a code and stays until it has been used, has run out, or Ctrl+C takes it back. A
 /// code is never left behind valid for nobody to watch.
-async fn pair(no_wait: bool) -> Result<ExitCode, String> {
+async fn pair(no_wait: bool, no_qr: bool, port: u16) -> Result<ExitCode, String> {
     let store = store()?;
     let code = store.start_pairing().map_err(|e| e.to_string())?;
     let shown = format!("{}-{}", &code[..4], &code[4..]);
@@ -280,16 +296,20 @@ async fn pair(no_wait: bool) -> Result<ExitCode, String> {
     let spinner = Spinner::new();
     if fancy {
         cliclack::intro(style(" negi pair ").on_green().black().bold()).map_err(io)?;
-        // Written plainly, so that copying it pastes as it reads.
-        cliclack::note(
-            "Enter this on the phone",
-            format!(
-                "{}\n\n{}",
-                style(&shown).cyan().bold(),
-                style("It works once. C copies it, Ctrl+C takes it back.").dim()
-            ),
-        )
-        .map_err(io)?;
+        let link = if no_qr { None } else { pair_link(port, &shown).await };
+        match link.as_deref().and_then(|link| scan_card(link, &shown)) {
+            Some(card) => cliclack::note("Scan it with the phone, or enter the code", card).map_err(io)?,
+            // Written plainly, so that copying it pastes as it reads.
+            None => cliclack::note(
+                "Enter this on the phone",
+                format!(
+                    "{}\n\n{}",
+                    style(&shown).cyan().bold(),
+                    style("It works once. C copies it, Ctrl+C takes it back.").dim()
+                ),
+            )
+            .map_err(io)?,
+        }
         spinner.start("Waiting for a phone");
     } else {
         println!("{shown}");
@@ -353,6 +373,126 @@ async fn pair(no_wait: bool) -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::FAILURE);
     }
+}
+
+/// The page a phone opens to pair: negi's address on the tailnet, with the code after `#`,
+/// which a browser never sends to a server or in a Referer. None off the tailnet: a phone
+/// cannot open this computer's localhost.
+async fn pair_link(port: u16, code: &str) -> Option<String> {
+    let me = negi::tailnet::me().await.ok()?;
+    let address = negi::tailnet::address(&me, port).await?;
+    Some(format!("{address}/pair#{code}"))
+}
+
+/// The QR with the code beside it, or under it in a narrower terminal; None when even the
+/// QR alone would not fit, since a wrapped QR does not scan.
+fn scan_card(link: &str, code: &str) -> Option<String> {
+    // A cliclack note wraps its body at the terminal's width less its frame.
+    const FRAME: usize = 7;
+    const GAP: &str = "    ";
+    let columns = usize::from(console::Term::stderr().size().1);
+    let qr_width = qr::width(link)?;
+    if columns < qr_width + FRAME {
+        return None;
+    }
+    let qr = qr::lines(link, console::colors_enabled_stderr())?;
+    let host = link.split('#').next().unwrap_or(link).trim_start_matches("https://");
+    let side = [
+        style("Scan with the phone's camera,").to_string(),
+        style("or open negi and enter").to_string(),
+        String::new(),
+        style(code).cyan().bold().to_string(),
+        String::new(),
+        style(host).dim().to_string(),
+        style("It works once.").dim().to_string(),
+        style("C copies the code,").dim().to_string(),
+        style("Ctrl+C takes it back.").dim().to_string(),
+    ];
+    let side_width = side.iter().map(|l| console::measure_text_width(l)).max().unwrap_or(0);
+    if columns >= qr_width + GAP.len() + side_width + FRAME {
+        let top = (qr.len().saturating_sub(side.len())) / 2;
+        let lines = qr.iter().enumerate().map(|(i, row)| match i.checked_sub(top).and_then(|j| side.get(j)) {
+            Some(text) if !text.is_empty() => format!("{row}{GAP}{text}"),
+            _ => row.clone(),
+        });
+        return Some(lines.collect::<Vec<_>>().join("\n"));
+    }
+    Some(format!("{}\n\n{}", qr.join("\n"), side.join("\n")))
+}
+
+/// The newest release in place of this binary, and the server restarted on it.
+async fn update_negi(check: bool) -> Result<ExitCode, String> {
+    let io = |e: std::io::Error| e.to_string();
+    let fancy = std::io::stderr().is_terminal();
+    let now = server::VERSION;
+    let spinner = Spinner::new();
+    if fancy {
+        cliclack::intro(style(" negi update ").on_green().black().bold()).map_err(io)?;
+        spinner.start("Looking for a newer negi");
+    }
+    let newest = match update::latest().await {
+        Ok(v) => v,
+        Err(e) => {
+            if fancy {
+                spinner.error("Could not reach GitHub");
+            }
+            return Err(e);
+        }
+    };
+    let say = |text: String| -> Result<(), String> {
+        if fancy {
+            return cliclack::outro(text).map_err(io);
+        }
+        println!("{text}");
+        Ok(())
+    };
+    if update::version(&newest) <= update::version(now) {
+        if !fancy {
+            println!("negi {now} is the newest");
+            return Ok(ExitCode::SUCCESS);
+        }
+        spinner.stop(format!("negi {now} is the newest"));
+        return say("Nothing to do.".into()).map(|_| ExitCode::SUCCESS);
+    }
+    match fancy {
+        true => spinner.stop(format!("negi {} is out, this is {now}", style(&newest).cyan().bold())),
+        false => println!("negi {newest} is out, this is {now}"),
+    }
+    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).map_err(|e| e.to_string())?;
+    let prefix = match update::source(&exe) {
+        _ if check => return say("`negi update` installs it.".into()).map(|_| ExitCode::SUCCESS),
+        update::Source::Managed { command } => {
+            return say(format!("This negi came from a package manager; update it with `{command}`.")).map(|_| ExitCode::SUCCESS);
+        }
+        update::Source::Script { prefix } => prefix,
+    };
+    if fancy {
+        spinner.start(format!("Installing negi {newest}"));
+    }
+    match update::install(&newest, &prefix).await {
+        Ok(said) => {
+            if fancy {
+                spinner.stop(said.lines().next().unwrap_or("Installed").to_owned());
+                for line in said.lines().skip(1) {
+                    cliclack::log::info(line).map_err(io)?;
+                }
+            } else {
+                println!("{said}");
+            }
+        }
+        Err(e) => {
+            if fancy {
+                spinner.error("Not installed");
+            }
+            return Err(e);
+        }
+    }
+    let restarted = update::restart().await;
+    let text = match restarted.as_slice() {
+        [] => "No negi service runs here; restart `negi serve` to use it.".to_owned(),
+        names => format!("Restarted {}; phones reconnect on their own.", names.join(", ")),
+    };
+    say(text).map(|_| ExitCode::SUCCESS)
 }
 
 /// Puts negi on the tailnet, or takes it off, and says where it can be reached.

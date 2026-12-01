@@ -1,5 +1,5 @@
 // Server calls as TanStack Query mutations, so every caller gets pending and error state.
-import { useApp } from "@/lib/store";
+import { hostName, useApp } from "@/lib/store";
 
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -25,10 +25,10 @@ export function usePair() {
           body: JSON.stringify(input),
         });
       } catch {
-        throw new Error("Could not reach your Mac.");
+        throw new Error(`Could not reach ${hostName(useApp.getState().os)}.`);
       }
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || `The Mac answered ${response.status}`);
+      if (!response.ok) throw new Error(body.error || `negi answered ${response.status}`);
       return body.token as string;
     },
     onSuccess: signIn,

@@ -99,6 +99,13 @@ const safeStorage: StateStorage = {
   },
 };
 
+/** The host's system as the server put it in the page, known before any socket: the pair page
+ * and the connecting screens say "your Mac" or "your computer" from the start. */
+const pageOs = typeof document === "undefined" ? "" : (document.querySelector<HTMLMetaElement>('meta[name="negi-os"]')?.content ?? "");
+
+/** What the page calls the computer negi runs on. */
+export const hostName = (os: string) => (os === "macos" ? "your Mac" : "your computer");
+
 export const useApp = create<AppState>()(
   persist(
     (set) => ({
@@ -118,7 +125,7 @@ export const useApp = create<AppState>()(
       notice: "",
       device: "",
       version: "",
-      os: "",
+      os: pageOs,
       server: true,
       sessions: [],
       hasTree: false,

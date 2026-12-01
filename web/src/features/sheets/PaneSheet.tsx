@@ -3,7 +3,7 @@ import { Tip } from "@/components/Tip";
 import { Tile } from "@/components/Tile";
 import { useAsk } from "@/connection/api";
 import { programIcon } from "@/tmux/programs";
-import { useApp } from "@/lib/store";
+import { hostName, useApp } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { findPane } from "@/tmux/tree";
 import { cn } from "@/lib/utils";
@@ -23,7 +23,7 @@ export function PaneSheet({ id }: { id: string }) {
   const setZoom = useApp((s) => s.setZoom);
   const view = useApp((s) => s.view);
   const setView = useApp((s) => s.setView);
-  const host = useApp((s) => (s.os === "macos" ? "your Mac" : "your computer"));
+  const host = useApp((s) => hostName(s.os));
   const ask = useAsk();
   if (!where) return null;
   const { window, pane } = where;

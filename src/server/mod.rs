@@ -127,11 +127,15 @@ async fn interface(uri: axum::http::Uri) -> Response {
         },
     };
     // The page carries the name of its build, so it can tell when the server has a newer one
-    // whichever socket it hears that from first.
+    // whichever socket it hears that from first, and the host's system, so it says "your Mac"
+    // or "your computer" before any socket, the pair page included.
     let body = if name == "index.html" {
-        String::from_utf8_lossy(&file.data)
-            .replacen("<head>", &format!("<head><meta name=\"negi-build\" content=\"{}\">", build()), 1)
-            .into_bytes()
+        let meta = format!(
+            "<head><meta name=\"negi-build\" content=\"{}\"><meta name=\"negi-os\" content=\"{}\">",
+            build(),
+            std::env::consts::OS
+        );
+        String::from_utf8_lossy(&file.data).replacen("<head>", &meta, 1).into_bytes()
     } else {
         file.data.into_owned()
     };
@@ -148,11 +152,13 @@ async fn interface(uri: axum::http::Uri) -> Response {
             (header::CACHE_CONTROL, cache),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::REFERRER_POLICY, "no-referrer"),
-            // Scripts come from this server only. Styles may be inline: the animation and
-            // drawer libraries set them on elements as they move.
+            // Scripts come from this server only, and so does the QR reader's WebAssembly,
+            // which the browser compiles only with 'wasm-unsafe-eval'. Styles may be inline:
+            // the animation and drawer libraries set them on elements as they move.
             (
                 header::CONTENT_SECURITY_POLICY,
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; \
+                 style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
                  frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             ),
         ],

@@ -1,6 +1,6 @@
 // The pages the router shows. Route definitions live in router.tsx.
 
-import { ArrowClockwiseIcon, CaretLeftIcon, PlusIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, CaretLeftIcon, MonitorIcon, PlusIcon } from "@phosphor-icons/react";
 import { Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef } from "react";
 import { Link } from "@/connection/Socket";
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { watch } from "@/connection/link";
-import { useApp } from "@/lib/store";
+import { hostName, useApp } from "@/lib/store";
 import { paneId, previewPane } from "@/tmux/tree";
 import { cn } from "@/lib/utils";
 
@@ -46,25 +46,34 @@ function useBlocker() {
   const problem = useApp((s) => s.problem);
   const server = useApp((s) => s.server);
   const openSheet = useApp((s) => s.openSheet);
+  const host = useApp((s) => hostName(s.os));
+  const navigate = useNavigate();
   if (!hasTree) {
     return problem ? (
-      <State art="lost" title="Can't reach your Mac" text={problem}>
+      <State art="lost" title={`Can't reach ${host}`} text={problem}>
         <Button className="w-full" onClick={() => location.reload()}>
           <ArrowClockwiseIcon weight="bold" size={20} />
           Try again
         </Button>
       </State>
     ) : (
-      <State art="laptop" title="Connecting to your Mac" text="Asking tmux for your sessions…" />
+      <State art="laptop" title={`Connecting to ${host}`} text="Asking tmux for your sessions…" />
     );
   }
   if (!server) {
     return (
-      <State art="sleep" title="tmux is not running" text="There is no tmux server on your Mac right now. Start a session and it will appear here.">
-        <Button className="w-full" onClick={() => openSheet({ kind: "new-session" })}>
-          <PlusIcon weight="bold" size={20} />
-          Start a session
-        </Button>
+      <State art="sleep" title="tmux is not running" text={`There is no tmux server on ${host} right now. Start a session, or open the screen.`}>
+        {/* The screen needs no tmux: someone here only for it should not have to start one. */}
+        <div className="grid w-full grid-cols-2 gap-2">
+          <Button onClick={() => openSheet({ kind: "new-session" })}>
+            <PlusIcon weight="bold" size={20} />
+            Start a session
+          </Button>
+          <Button variant="soft" onClick={() => void navigate({ to: "/screen" })}>
+            <MonitorIcon weight="bold" size={20} />
+            Open the screen
+          </Button>
+        </div>
       </State>
     );
   }
